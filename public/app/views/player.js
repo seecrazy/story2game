@@ -68,6 +68,7 @@ export function openPlayer(project, { resume = false, onClose }) {
     const ending = currentEnding(script, state);
 
     if (ending) {
+      box.classList.add('scene--ending');
       box.innerHTML = `
         <div class="ending">
           <div class="ending-kind">${kindLabel(ending.kind)}</div>
@@ -89,6 +90,7 @@ export function openPlayer(project, { resume = false, onClose }) {
       return;
     }
 
+    box.classList.remove('scene--ending');
     box.innerHTML = `
       ${sc.speaker ? `<div class="speaker">${esc(sc.speaker)}</div>` : ''}
       <div class="scene-text"></div>

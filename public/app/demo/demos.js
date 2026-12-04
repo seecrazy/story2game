@@ -379,12 +379,15 @@ export function importDemo(key) {
   const d = DEMOS.find((x) => x.key === key);
   if (!d) throw new Error(`示例不存在：${key}`);
   const { key: _k, ...rest } = d;
+  // 时间戳按导入顺序错开，避免两条示例「更新于同一分钟」的播种痕迹
+  const idx = DEMOS.findIndex((x) => x.key === key);
+  const createdAt = Date.now() - (DEMOS.length - idx) * 37 * 60 * 1000;
   const project = {
     ...structuredClone(rest),
     id: newId(),
     demo: true,
-    createdAt: Date.now(),
+    createdAt,
   };
-  upsertProject(project);
+  upsertProject(project, { touch: false });
   return project;
 }

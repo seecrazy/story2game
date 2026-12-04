@@ -48,7 +48,7 @@ export function renderProject(id, step, { open, rerender }) {
   const body = view.querySelector('#step-body');
   const stage = busy[p.id];
   if (stage) {
-    body.innerHTML = Spinner(STAGE_LABEL[stage]);
+    body.innerHTML = `${Spinner(STAGE_LABEL[stage])}<div class="spinner-sub">视原稿长度与网络情况，通常需要 10~40 秒；此期间请保持页面打开。</div>`;
     return;
   }
   const renderers = [renderSourceStep, renderAnalysisStep, renderGenreStep, renderGddStep, renderProtoStep];
@@ -317,17 +317,30 @@ function renderGddStep(body, p, { open, rerender }) {
   }
   const g = p.gdd;
   body.innerHTML = `
-    <article class="gdd">
-      <header class="gdd-head">
+    <div class="gdd-layout">
+      <nav class="gdd-toc" aria-label="设计案目录">
+        <span class="toc-group">概念</span>
+        <button class="toc-link" data-target="g-head">开篇</button>
+        <span class="toc-group">设计</span>
+        <button class="toc-link" data-target="g-loop">核心循环</button>
+        <button class="toc-link" data-target="g-cast">角色</button>
+        <button class="toc-link" data-target="g-chapters">章节</button>
+        <span class="toc-group">系统</span>
+        <button class="toc-link" data-target="g-economy">数值经济</button>
+        <button class="toc-link" data-target="g-art">美术方向</button>
+        <button class="toc-link" data-target="g-selling">差异化</button>
+      </nav>
+      <article class="gdd">
+      <header class="gdd-head" id="g-head">
         <h2>${esc(g.title)}</h2>
         <p class="logline">${esc(g.logline)}</p>
         <div class="tags">${(g.artDirection?.keywords || []).slice(0, 4).map((k) => `<span class="tag">${esc(k)}</span>`).join('')}</div>
       </header>
-      <section class="block">
+      <section class="block" id="g-loop">
         <h3 class="block-title">核心循环</h3>
         <ol class="loop">${(g.coreLoop || []).map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
       </section>
-      <section class="block">
+      <section class="block" id="g-cast">
         <h3 class="block-title">角色</h3>
         <table class="table"><thead><tr><th>角色</th><th>定位</th><th>关键属性</th><th>技能</th></tr></thead>
         <tbody>${(g.characters || []).map(
@@ -336,7 +349,7 @@ function renderGddStep(body, p, { open, rerender }) {
           <td>${(c.skills || []).map((s) => esc(s)).join('；')}</td></tr>`,
         ).join('')}</tbody></table>
       </section>
-      <section class="block">
+      <section class="block" id="g-chapters">
         <h3 class="block-title">章节</h3>
         <div class="chapters">${(g.chapters || []).map(
           (c, i) => `<div class="chapter"><h4><span>${i + 1}</span>${esc(c.title)}</h4>
@@ -344,7 +357,7 @@ function renderGddStep(body, p, { open, rerender }) {
           <ul>${(c.beats || []).map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>`,
         ).join('')}</div>
       </section>
-      <section class="block">
+      <section class="block" id="g-economy">
         <h3 class="block-title">数值与经济</h3>
         <table class="table"><thead><tr><th>资源</th><th>获取</th><th>消耗</th></tr></thead>
         <tbody>${(g.economy?.resources || []).map(
@@ -352,7 +365,7 @@ function renderGddStep(body, p, { open, rerender }) {
         ).join('')}</tbody></table>
         ${g.economy?.progression ? `<p class="objective">${esc(g.economy.progression)}</p>` : ''}
       </section>
-      <section class="block">
+      <section class="block" id="g-art">
         <h3 class="block-title">美术方向</h3>
         ${g.artDirection?.concept ? `<p class="lead">${esc(g.artDirection.concept)}</p>` : ''}
         <div class="palette">${(g.artDirection?.palette || []).map(
@@ -360,11 +373,12 @@ function renderGddStep(body, p, { open, rerender }) {
         ).join('')}</div>
         ${g.artDirection?.references?.length ? `<p class="ref">参照：${g.artDirection.references.map(esc).join('；')}</p>` : ''}
       </section>
-      <section class="block">
+      <section class="block" id="g-selling">
         <h3 class="block-title">差异化卖点</h3>
         <ol class="numbered accent">${(g.differentiators || []).map((d) => `<li>${esc(d)}</li>`).join('')}</ol>
       </section>
-    </article>
+      </article>
+    </div>
     <div class="step-actions">
       <button class="btn ghost" id="btn-redo">${icon('refresh', 14)} 重新生成</button>
       <button class="btn ghost" id="btn-export">${icon('download', 14)} 导出设计案</button>
@@ -372,6 +386,30 @@ function renderGddStep(body, p, { open, rerender }) {
     </div>`;
 
   body.querySelector('#btn-redo').onclick = () => gen();
+
+  // 目录：平滑滚动 + 当前区块点亮（不用锚点 href，避免触发 hashchange 重渲染）
+  const tocLinks = [...body.querySelectorAll('.toc-link')];
+  tocLinks.forEach((link) => {
+    link.onclick = () => {
+      const target = body.querySelector('#' + link.dataset.target);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const en of entries) {
+        if (en.isIntersecting) {
+          tocLinks.forEach((l) => l.classList.toggle('on', l.dataset.target === en.target.id));
+        }
+      }
+    },
+    { rootMargin: '-20% 0px -65% 0px' },
+  );
+  tocLinks.forEach((l) => {
+    const sec = body.querySelector('#' + l.dataset.target);
+    if (sec) io.observe(sec);
+  });
+
   body.querySelector('#btn-export').onclick = () => {
     downloadBlob(`${safeFilename(g.title || p.title)}-设计案.md`, gddToMarkdown(p), 'text/markdown');
     toast('设计案已导出');

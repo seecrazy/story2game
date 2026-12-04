@@ -5,14 +5,14 @@ const wrap = (inner) =>
 export const icons = {
   // 来源类型
   novel: wrap('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 18.5V20.5A2.5 2.5 0 0 1 6.5 23H20" transform="translate(0,-3)"/><path d="M9 8h7M9 11.5h5"/>'),
-  drama: wrap('<path d="M4 8h16v11H4z"/><path d="M4 8l2-4h12l2 4"/><path d="M9 12h6"/><path d="M2 5l2 3M22 5l-2 3"/>'),
+  drama: wrap('<rect x="3" y="9.5" width="18" height="10.5" rx="1"/><path d="M3.6 9.2L5.2 4.5l15.2 2-.5 3"/><path d="M8.1 5.2l1.2 2.9M12.1 5.7l1.2 2.9M16.1 6.2l1.2 2.9"/>'),
   movie: wrap('<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 9h18M3 15h18M8 5v14M16 5v14"/>'),
   anime: wrap('<circle cx="12" cy="12" r="8.5"/><path d="M9 10.5h.01M15 10.5h.01"/><path d="M8.8 14.5c1 1.2 2 1.8 3.2 1.8s2.2-.6 3.2-1.8"/><path d="M12 3.5c3.5 2.5 5 5.5 5 8.5s-1.5 6-5 8.5c-3.5-2.5-5-5.5-5-8.5s1.5-6 5-8.5z" opacity=".55"/>'),
   other: wrap('<circle cx="12" cy="12" r="8.5"/><path d="M12 8v4l2.5 2.5"/>'),
   // 通用动作
   plus: wrap('<path d="M12 5v14M5 12h14"/>'),
   play: wrap('<path d="M7 5.5v13l11-6.5z"/>'),
-  settings: wrap('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M4.2 7.5l2 1.2M17.8 15.3l2 1.2M4.2 16.5l2-1.2M17.8 8.7l2-1.2"/>'),
+  settings: wrap('<path d="M4 7h3.4M11.6 7H20M4 12h7.4M15.6 12H20M4 17h1.4M9.6 17H20"/><circle cx="9.5" cy="7" r="2"/><circle cx="13.5" cy="12" r="2"/><circle cx="7.5" cy="17" r="2"/>'),
   trash: wrap('<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/>'),
   refresh: wrap('<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 3.5V8h-4.5"/>'),
   download: wrap('<path d="M12 4v11M7.5 11L12 15.5 16.5 11"/><path d="M4.5 19.5h15"/>'),

@@ -54,10 +54,11 @@ export function getProject(id) {
   return loadProjects().find((p) => p.id === id) || null;
 }
 
-export function upsertProject(project) {
+export function upsertProject(project, { touch = true } = {}) {
   const list = loadProjects();
   const i = list.findIndex((p) => p.id === project.id);
-  project.updatedAt = Date.now();
+  if (touch) project.updatedAt = Date.now();
+  else project.updatedAt = project.updatedAt || project.createdAt || Date.now();
   if (i >= 0) list[i] = project;
   else list.unshift(project);
   saveProjects(list);

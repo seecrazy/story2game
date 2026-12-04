@@ -383,6 +383,42 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 700; letter-spacing: 0.
 .logline { font-family: var(--serif); font-size: 16px; color: var(--ink-2); margin: 10px 0 14px; }
 .gdd-head .tags { margin-top: 2px; }
 
+/* 设计案布局：左目录 + 右正文 */
+.gdd-layout { display: grid; grid-template-columns: 116px 1fr; gap: 0 38px; }
+.gdd-toc {
+  position: sticky;
+  top: 96px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 14px 8px 0;
+  border-right: 1px solid var(--line);
+}
+.toc-group {
+  font-size: 11px;
+  color: var(--ink-3);
+  letter-spacing: 0.28em;
+  margin: 12px 0 4px;
+}
+.toc-group:first-child { margin-top: 2px; }
+.toc-link {
+  text-align: left;
+  font: 13px/1.9 var(--sans);
+  color: var(--ink-2);
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  padding: 1px 0 1px 10px;
+  margin-left: -12px;
+  cursor: pointer;
+  border-radius: 0;
+  transition: color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+}
+.toc-link:hover { color: var(--ink); }
+.toc-link.on { color: var(--accent-deep); border-left-color: var(--accent); }
+
 .loop { list-style: none; counter-reset: l; display: flex; flex-wrap: wrap; gap: 0 8px; }
 .loop li {
   counter-increment: l;
@@ -461,7 +497,7 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 700; letter-spacing: 0.
 
 /* ---------- 加载 / 错误 ---------- */
 
-.spinner-wrap { display: flex; align-items: center; gap: 14px; padding: 60px 10px; color: var(--ink-2); justify-content: center; }
+.spinner-wrap { display: flex; align-items: center; gap: 14px; padding: 44px 10px 10px; color: var(--ink-2); justify-content: center; }
 .spinner {
   width: 22px; height: 22px; flex: none;
   border: 2px solid var(--line-strong);
@@ -473,6 +509,7 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 700; letter-spacing: 0.
 .spinner.sm { width: 14px; height: 14px; border-width: 1.5px; vertical-align: -2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .spinner-label { font-size: 14px; letter-spacing: 0.05em; }
+.spinner-sub { text-align: center; font-size: 12.5px; color: var(--ink-3); padding-bottom: 34px; }
 
 .error-box {
   display: flex; align-items: flex-start; gap: 12px;
@@ -643,7 +680,9 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 700; letter-spacing: 0.
 .choice-body .fx { display: block; font-style: normal; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
 
 .ending { text-align: center; padding-top: 16px; }
-.ending-kind { font-size: 12px; letter-spacing: 0.4em; color: var(--ink-3); margin-bottom: 20px; }
+.ending-kind { font-size: 12px; letter-spacing: 0.4em; color: var(--ink-3); margin-bottom: 14px; }
+/* 结局态：场景卡在舞台里垂直居中，避免印章组沉底、上半屏空置 */
+.scene--ending { align-self: center; min-height: auto; }
 .seal {
   width: 150px; height: 150px;
   margin: 0 auto 24px;
@@ -671,6 +710,24 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 700; letter-spacing: 0.
   .block.half { display: block; width: auto; margin-right: 0; }
   .form-row { grid-template-columns: 1fr; }
   .top-hint { display: none; }
+  /* 设计案目录折叠为顶部横向锚点条 */
+  .gdd-layout { grid-template-columns: 1fr; }
+  .gdd-toc {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    border-right: none;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    padding: 10px 2px;
+    margin-bottom: 26px;
+  }
+  .toc-group { margin: 0; }
+  .toc-group::after { content: '·'; margin-left: 10px; color: var(--line-strong); }
+  .toc-link { margin-left: 0; border-left: none; padding: 1px 4px; }
+  .toc-link.on { border-left: none; border-bottom: 1px solid var(--accent); }
 }
 
 @media (max-width: 600px) {
@@ -681,5 +738,5 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 700; letter-spacing: 0.
   .rec-fit { min-width: 120px; }
   .player-stats { gap: 8px 18px; }
   .pstat { min-width: 130px; }
-  .container { padding-top: 22px; }
+  .container { padding-top: 22px; padding-bottom: 40px; }
 }

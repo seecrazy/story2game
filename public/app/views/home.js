@@ -67,9 +67,9 @@ function renderRows(projects) {
             ${p.chosenType ? `<span class="genre">${esc(p.chosenType)}</span>` : ''}
           </div>
           <div class="row-meta">
-            <span class="steps">${STEP_NAMES.map(
-              (n, si) => `<i class="${si + 1 <= maxed ? 'on' : ''}"></i>`,
-            ).join('')}<em>${STEP_NAMES[maxed - 1]}${maxed === 5 ? ' · 已就绪' : ''}</em></span>
+            <span class="steps" title="五步流水线：原稿 → 解析 → 选型 → 设计案 → 原型">${STEP_NAMES.map(
+              (n, si) => `<i class="${si + 1 <= maxed ? 'on' : ''}" title="${n}"></i>`,
+            ).join('')}<em>${maxed}/5 · ${STEP_NAMES[maxed - 1]}${maxed === 5 ? ' · 已就绪' : ''}</em></span>
             <span>更新于 ${fmtTime(p.updatedAt)}</span>
           </div>
         </div>
