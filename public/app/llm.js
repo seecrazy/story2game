@@ -28,6 +28,8 @@ export async function callChat({ messages, temperature, maxTokens, settings, sig
         messages,
         temperature,
         maxTokens,
+        // 管线要的是结构化正文而非思考过程：默认禁用思考（智谱系原生支持，其他端点忽略未知字段）
+        thinking: { type: 'disabled' },
       }),
       signal,
     });
@@ -41,18 +43,14 @@ export async function callChat({ messages, temperature, maxTokens, settings, sig
     const msg = data?.error?.message || data?.body?.error?.message || `请求失败（HTTP ${res.status}）`;
     throw new LLMError(msg, { status: res.status, detail: data?.body });
   }
-  const content = data?.body?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string' || !content.trim()) {
-    const reasoning = data?.body?.choices?.[0]?.message?.reasoning_content;
-    if (reasoning && String(reasoning).trim()) {
-      throw new LLMError('模型只返回了思考过程、没有输出正文（思考型模型常见）。请在「设置」里换用非思考模型（如 glm-4.5-air），或重试一次。', {
-        status: res.status,
-        detail: data?.body,
-      });
-    }
-    throw new LLMError('上游没有返回任何内容', { status: res.status, detail: data?.body });
-  }
-  return content;
+  const message = data?.body?.choices?.[0]?.message;
+  const content = message?.content;
+  if (typeof content === 'string' && content.trim()) return content;
+  // 兜底：思考链没烧完预算/端点不支持禁思考时，正文可能为空但 reasoning_content
+  // 里往往已经写好完整答案——把思维链文本交出去，让上层的 JSON 抽取器试试。
+  const reasoning = message?.reasoning_content;
+  if (typeof reasoning === 'string' && reasoning.trim()) return reasoning;
+  throw new LLMError('上游没有返回任何内容', { status: res.status, detail: data?.body });
 }
 
 /** 从模型输出里抠出 JSON：容忍 ```json 围栏、前后解释性文字 */
@@ -101,5 +99,7 @@ export async function chatJson({ system, user, validate, retries = 2, temperatur
       });
     }
   }
-  throw new LLMError(`模型多次输出仍不合规：\n- ${lastErrors.join('\n- ')}`);
+  throw new LLMError(
+    `模型多次输出仍不合规：\n- ${lastErrors.join('\n- ')}\n提示：若您使用思考型模型（如 glm-4.6），思维链可能挤占输出预算——可在「设置」换用 glm-4.5-air 等非思考模型后重试。`,
+  );
 }

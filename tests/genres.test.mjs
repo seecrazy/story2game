@@ -6,8 +6,8 @@ import {
 } from '../public/app/genres.js';
 import { DEMOS } from '../public/app/demo/demos.js';
 
-test('维度定义完整：8 个维度、经典 9 类、复合 13 类、id 唯一', () => {
-  assert.equal(DIMENSIONS.length, 8);
+test('维度定义完整：11 个维度、经典 9 类、复合 13 类、id 唯一', () => {
+  assert.equal(DIMENSIONS.length, 11);
   assert.equal(GAMEPLAY_CLASSIC.length, 9);
   assert.equal(GAMEPLAY_HYBRID.length, 13);
   const ids = new Set();
@@ -19,6 +19,9 @@ test('维度定义完整：8 个维度、经典 9 类、复合 13 类、id 唯�
       ids.add(o.id);
     }
   }
+  // 经典玩法均带子类谱系；高频复合类型（roguelike/card/interactive-narrative）带子类
+  assert.ok(GAMEPLAY_CLASSIC.every((o) => o.subtypes?.length >= 2), '经典玩法应带子类');
+  assert.ok(GAMEPLAY_HYBRID.find((o) => o.id === 'roguelike')?.subtypes?.length >= 2);
 });
 
 test('composeTypeString：空玩法返回空串', () => {
@@ -87,4 +90,40 @@ test('两部示例的 genreProfile 可合成出类型描述', () => {
     assert.ok(s.length > 10, `${d.title} 合成串过短：${s}`);
     assert.ok(d.chosenType, `${d.title} 应保留原 chosenType 字符串`);
   }
+});
+
+test('子类谱系：选中玩法后子类可合成进玩法串与提示词', () => {
+  const s = composeTypeString({
+    gameplay: ['rpg', 'roguelike'],
+    subtypes: { rpg: ['rpg-arpg', 'rpg-jrpg'] },
+  });
+  assert.ok(s.includes('角色扮演（动作 RPG·ARPG、日式 RPG·JRPG）'), s);
+  assert.ok(s.includes('+ Roguelike / Roguelite'), '未选子类的玩法不带括号');
+  const t = profileToPromptText({ gameplay: ['rpg'], subtypes: { rpg: ['rpg-crpg'] } });
+  assert.ok(t.includes('核心玩法：角色扮演（子类：西式 CRPG）'), t);
+});
+
+test('子类校验：未选玩法的子类、非法子类 id 被剔除', () => {
+  const p = normalizeProfile({
+    gameplay: ['rpg'],
+    subtypes: {
+      rpg: ['rpg-arpg', 'bogus'],
+      act: ['act-side'], // act 未选，整组剔除
+    },
+  });
+  assert.deepEqual(p.subtypes.rpg, ['rpg-arpg']);
+  assert.ok(!p.subtypes.act);
+});
+
+test('新增三大类：视角 / 美术风格 / 题材世界观 可合成', () => {
+  const s = composeTypeString({
+    gameplay: ['adventure'],
+    perspective: ['isometric'],
+    artStyle: ['ink'],
+    theme: ['myth-cn', 'mystery'],
+  });
+  assert.ok(s.includes('等距视角（斜 45°）'), s);
+  assert.ok(s.includes('国风 / 水墨'), s);
+  assert.ok(s.includes('国风神话、悬疑推理'), s);
+  assert.equal(DIMENSIONS.length, 11);
 });

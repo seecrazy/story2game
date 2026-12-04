@@ -36,7 +36,7 @@ function endpointOf(baseUrl) {
  * 调用上游 chat completions。无论成败都读取并返回响应体，
  * 让前端能展示上游的真实错误信息（探活/排错必需，不允许只看状态码）。
  */
-async function callUpstream({ baseUrl, apiKey, model, messages, temperature, maxTokens }) {
+async function callUpstream({ baseUrl, apiKey, model, messages, temperature, maxTokens, thinking }) {
   const url = endpointOf(baseUrl);
   const payload = {
     model,
@@ -44,6 +44,8 @@ async function callUpstream({ baseUrl, apiKey, model, messages, temperature, max
     temperature: typeof temperature === 'number' ? temperature : 0.7,
   };
   if (Number.isFinite(maxTokens)) payload.max_tokens = maxTokens;
+  // 思考开关透传（智谱系原生支持 disabled；不支持的 OpenAI 兼容端点会忽略未知字段）
+  if (thinking) payload.thinking = thinking;
 
   let res;
   try {
@@ -125,7 +127,7 @@ async function handleChat(req, res) {
   if (!Array.isArray(input.messages) || !input.messages.length) {
     return sendJson(res, 400, { error: { message: 'messages 不能为空' } });
   }
-  const out = await callUpstream({ baseUrl, apiKey, model, messages: input.messages, temperature: input.temperature, maxTokens: input.maxTokens });
+  const out = await callUpstream({ baseUrl, apiKey, model, messages: input.messages, temperature: input.temperature, maxTokens: input.maxTokens, thinking: input.thinking });
   return sendJson(res, out.status === 0 ? 502 : out.status, { status: out.status, model, body: out.body });
 }
 
@@ -154,6 +156,7 @@ async function handleProbe(req, res) {
     messages: [{ role: 'user', content: '连接测试。请只回复八个字：戏造网关连接成功' }],
     temperature: 0,
     maxTokens: 256, // 思考型模型的思维链会先消耗预算，32 太小导致正文恒为空
+    thinking: { type: 'disabled' }, // 探活要快速回显正文，禁用思考（不支持的端点会忽略此字段）
   });
   // 思考型模型（如 glm-4.6 默认开思考）可能把预算全花在思维链上：
   // 正文为空但通道已连通，回退展示思维链片段作为「模型确实应答」的证据。

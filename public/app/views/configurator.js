@@ -4,6 +4,7 @@ import { esc, toast, confirmBox } from '../ui.js';
 import { icon } from '../icons.js';
 import {
   DIMENSIONS, normalizeProfile, composeTypeString,
+  GAMEPLAY_CLASSIC, GAMEPLAY_HYBRID,
 } from '../genres.js';
 import { upsertProject } from '../store.js';
 
@@ -23,6 +24,23 @@ function toggleValue(draft, dim, id) {
     // 单选：点击已选项视为取消
     draft[dim.key] = cur.includes(id) ? [] : [id];
   }
+  // 取消玩法时连带清掉其子类选择
+  if (dim.key === 'gameplay' && !draft.gameplay.includes(id)) {
+    delete draft.subtypes?.[id];
+  }
+}
+
+function subtypeChipsHtml(gid, draft) {
+  const gp = GAMEPLAY_CLASSIC.concat(GAMEPLAY_HYBRID).find((o) => o.id === gid);
+  if (!gp?.subtypes) return '';
+  const chosen = draft.subtypes?.[gid] || [];
+  return `
+    <div class="gchip-subgroup subtype">
+      <span class="gchip-sublabel">「${esc(gp.name)}」子类（可选）</span>
+      <div class="gchips">${gp.subtypes.map((s) => `
+        <button type="button" class="gchip sub ${chosen.includes(s.id) ? 'on' : ''}" data-dim="subtypes" data-gid="${esc(gid)}" data-id="${esc(s.id)}" title="${esc(s.examples || '')}">${esc(s.name)}</button>`).join('')}
+      </div>
+    </div>`;
 }
 
 function chipHtml(dim, option, selected) {
@@ -42,6 +60,11 @@ function dimensionGroupHtml(dim, draft) {
         <span class="gchip-sublabel">${esc(g.label)}</span>
         <div class="gchips">${g.options.map((o) => chipHtml(dim, o, selected.includes(o.id))).join('')}</div>
       </div>`).join('');
+    // 已选玩法的子类谱系（二级可选）
+    const subtypeBlocks = selected
+      .map((gid) => subtypeChipsHtml(gid, draft))
+      .join('');
+    if (subtypeBlocks) body += `<div class="gsubtypes">${subtypeBlocks}</div>`;
   } else {
     body = `<div class="gchips">${dim.options.map((o) => chipHtml(dim, o, selected.includes(o.id))).join('')}</div>`;
   }
@@ -85,6 +108,15 @@ function applyButtonHtml(draft, p) {
 function bindPanel(container, p, draft, { rerender, runGdd }) {
   container.querySelectorAll('.gchip').forEach((chip) => {
     chip.addEventListener('click', () => {
+      if (chip.dataset.dim === 'subtypes') {
+        // 子类多选：挂在对应玩法名下
+        const gid = chip.dataset.gid;
+        const cur = draft.subtypes?.[gid] || [];
+        const next = cur.includes(chip.dataset.id) ? cur.filter((x) => x !== chip.dataset.id) : [...cur, chip.dataset.id];
+        draft.subtypes = { ...(draft.subtypes || {}), [gid]: next };
+        renderInto(container, p, draft, { rerender, runGdd });
+        return;
+      }
       const dim = DIMENSIONS.find((d) => d.key === chip.dataset.dim);
       toggleValue(draft, dim, chip.dataset.id);
       renderInto(container, p, draft, { rerender, runGdd });

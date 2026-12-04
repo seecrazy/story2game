@@ -53,7 +53,7 @@ ${sliceSource(source)}`;
     return errors.length ? { ok: false, errors } : { ok: true };
   };
 
-  return chatJson({ system, user, validate, temperature: 0.4, maxTokens: 2000, signal });
+  return chatJson({ system, user, validate, temperature: 0.4, maxTokens: 3000, signal });
 }
 
 // ---------- 第二步：类型推荐 ----------
@@ -84,7 +84,7 @@ ${JSON.stringify(analysis, null, 0)}
     return errors.length ? { ok: false, errors } : { ok: true };
   };
 
-  const data = await chatJson({ system, user, validate, temperature: 0.7, maxTokens: 1500, signal });
+  const data = await chatJson({ system, user, validate, temperature: 0.7, maxTokens: 2000, signal });
   data.candidates.sort((a, b) => b.fit - a.fit);
   return data;
 }
@@ -124,7 +124,7 @@ ${JSON.stringify(analysis)}
     return errors.length ? { ok: false, errors } : { ok: true };
   };
 
-  return chatJson({ system, user, validate, temperature: 0.7, maxTokens: 3500, signal });
+  return chatJson({ system, user, validate, temperature: 0.7, maxTokens: 5000, signal });
 }
 
 // ---------- 第四步：可玩剧本脚本 ----------
@@ -164,7 +164,7 @@ ${JSON.stringify({ worldview: analysis?.worldview, conflicts: analysis?.conflict
 
   const validate = (d) => validateScript(d);
 
-  return chatJson({ system, user, validate, retries: 3, temperature: 0.8, maxTokens: 4500, signal });
+  return chatJson({ system, user, validate, retries: 3, temperature: 0.8, maxTokens: 6500, signal });
 }
 
 function sliceSource(source) {

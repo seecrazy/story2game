@@ -121,7 +121,11 @@ test('超大请求体返回 413 而不是重置连接（QA-7）', withServer(asy
 }));
 
 test('/api/probe 读取响应体并返回模型实际回复', withServer(async (base, mock) => {
-  mock(() => new Response(JSON.stringify({ choices: [{ message: { content: '  戏造网关连接成功  ' } }] }), { status: 200 }));
+  let captured;
+  mock((url, init) => {
+    captured = { payload: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ choices: [{ message: { content: '  戏造网关连接成功  ' } }] }), { status: 200 });
+  });
   const res = await fetch(`${base}/api/probe`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -133,6 +137,22 @@ test('/api/probe 读取响应体并返回模型实际回复', withServer(async (
   assert.equal(data.endpoint, 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
   // 响应体完整带回，前端可展示细节
   assert.ok(data.body.choices);
+  // 探活默认禁用思考（思考型模型不至于把预算烧在思维链上）
+  assert.deepEqual(captured.payload.thinking, { type: 'disabled' });
+}));
+
+test('/api/chat 透传 thinking 字段到上游（思考型模型三层修复）', withServer(async (base, mock) => {
+  let captured;
+  mock((url, init) => {
+    captured = { payload: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
+  });
+  await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-x', messages: [{ role: 'user', content: 'hi' }], thinking: { type: 'disabled' } }),
+  });
+  assert.deepEqual(captured.payload.thinking, { type: 'disabled' });
 }));
 
 test('/api/probe 上游报错时带回上游 message', withServer(async (base, mock) => {
