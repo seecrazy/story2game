@@ -177,3 +177,32 @@ test('/api/probe 200 但正文与思维链都为空时，状态与响应体如�
   assert.equal(data.status, 200);
   assert.ok(data.body.choices, '有 choices 即代表通道连通，由前端给成功文案');
 }));
+
+test('/api/probe 多模态数组 content 拼接 text 段而非 [object Object]（QA-R1）', withServer(async (base, mock) => {
+  mock(() => new Response(JSON.stringify({
+    choices: [{ message: { content: [{ type: 'text', text: '你好' }, { type: 'text', text: '，戏造' }] } }],
+  }), { status: 200 }));
+  const res = await fetch(`${base}/api/probe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-ok' }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.reply, '你好，戏造');
+}));
+
+test('/api/probe 思维链以孤立代理对结尾时不产生坏字符（码点安全截断）', withServer(async (base, mock) => {
+  const long = '好'.repeat(130) + '😀'; // 截到 120 码元时恰好把 emoji 切成孤立代理对
+  mock(() => new Response(JSON.stringify({
+    choices: [{ message: { content: '', reasoning_content: long } }],
+  }), { status: 200 }));
+  const res = await fetch(`${base}/api/probe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-ok' }),
+  });
+  const data = await res.json();
+  assert.equal(data.reply.length, 120);
+  assert.ok(!/[\uD800-\uDBFF]$/.test(data.reply), '末尾不能是孤立高位代理对');
+}));

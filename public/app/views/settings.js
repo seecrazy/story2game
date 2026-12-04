@@ -77,16 +77,21 @@ export function settingsModal(onSaved) {
       const data = await res.json().catch(() => ({}));
       // 成功判据：HTTP ok 且（拿到回复文本，或响应里确有 choices）。
       // 思考型模型可能只回思维链不回正文——那也是连通的证明，不许报「连接失败」。
+      const upstreamWarn = res.ok ? data?.body?.error?.message : null; // 200+error 并存的网关告警（QA-R2）
       if (res.ok && (data.reply || data.body?.choices?.length)) {
         box.innerHTML = `<div class="probe ok">${icon('check', 14)}<div>
           <strong>连接成功</strong>
           ${data.reply
             ? `<p>模型 <code>${esc(data.model)}</code> 回复：「${esc(data.reply)}」</p>`
-            : '<p>通道已连通（HTTP 200，收到模型应答），但未返回正文——多为思考型模型输出被截断。</p><p class="dim">建议在「模型」中改用 glm-4.5-air / glm-4-flash 等非思考模型，或直接试跑一次解析。</p>'}
+            : '<p>通道已连通（收到模型应答），但未返回正文——多为思考型模型输出被截断。</p><p class="dim">建议在「模型」中改用 glm-4.5-air / glm-4-flash 等非思考模型，或直接试跑一次解析。</p>'}
+          ${upstreamWarn ? `<p class="dim">上游提示：${esc(upstreamWarn)}</p>` : ''}
           <p class="dim">${esc(data.endpoint)}</p>
         </div></div>`;
       } else {
-        const msg = data?.error?.message || data?.body?.error?.message || `HTTP ${res.status}`;
+        const msg = data?.error?.message || data?.body?.error?.message
+          || (data?.body && Array.isArray(data.body.choices) && data.body.choices.length === 0
+            ? '上游返回 200 但没有任何 choices——可能是网关转发异常，请检查接入点地址或换一个端点再试。'
+            : `HTTP ${res.status}`);
         box.innerHTML = `<div class="probe fail">${icon('alert', 14)}<div>
           <strong>连接失败${data.status ? `（${data.status}）` : ''}</strong>
           <p>${esc(msg)}</p>

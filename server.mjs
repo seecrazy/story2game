@@ -158,7 +158,16 @@ async function handleProbe(req, res) {
   // 思考型模型（如 glm-4.6 默认开思考）可能把预算全花在思维链上：
   // 正文为空但通道已连通，回退展示思维链片段作为「模型确实应答」的证据。
   const msg = out.body?.choices?.[0]?.message;
-  const reply = String(msg?.content || msg?.reasoning_content || '').trim().slice(0, 120);
+  // content 为空串时也要回退到 reasoning_content（?? 只认 null/undefined），故用「取首个非空值」语义
+  const rawContent = [msg?.content, msg?.reasoning_content].find((v) => {
+    if (Array.isArray(v)) return v.length > 0;
+    return typeof v === 'string' && v.trim();
+  }) ?? '';
+  // 多模态分段 content：拼接各 text 段（QA-R1）
+  const flat = Array.isArray(rawContent)
+    ? rawContent.map((seg) => (typeof seg === 'string' ? seg : seg?.text ?? '')).join('')
+    : rawContent;
+  const reply = String(flat).trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, ''); // 先截断，再去掉可能被切成孤立高位的代理对（QA-R3/TASTE-03）
   return sendJson(res, out.status === 0 ? 502 : out.status, {
     status: out.status,
     model,
