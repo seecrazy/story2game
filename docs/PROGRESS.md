@@ -17,10 +17,14 @@
 
 ## 进行中
 
-- [ ] ABoost 双独立评审（taste-critic + adversarial-qa）与修复
+（无）
+
+## 已完成（续）
+
+- [x] ABoost 双评审闭环：对抗 QA 7 项全修（0e16cb0）；taste-critic 首轮 4.0 → 修磨（a32f864）→ 复审 4.5 放行；复审后追加修复 3 个 P2（顶栏标题冗余 / LLM 取消入口 AbortController / 锚条分隔符悬挂）
 
 ## 待办
 
-- [ ] aboost_verify 全绿 → aboost_complete 结项
 - [ ] （可选）真 API Key 实测四段管线长文本表现
+- [ ] （可选）打字机全局速度开关（当前点击舞台可立即放完）
 - [ ] （可选）导出 HTML 的分享页尾部加水印与版本号

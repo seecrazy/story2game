@@ -14,7 +14,7 @@ export class LLMError extends Error {
  * 基础对话调用。网关会带回上游响应体，这里负责把它变成人话。
  * @returns {Promise<string>} assistant 文本
  */
-export async function callChat({ messages, temperature, maxTokens, settings } = {}) {
+export async function callChat({ messages, temperature, maxTokens, settings, signal } = {}) {
   const s = settings || loadSettings();
   let res;
   try {
@@ -29,8 +29,10 @@ export async function callChat({ messages, temperature, maxTokens, settings } = 
         temperature,
         maxTokens,
       }),
+      signal,
     });
   } catch (err) {
+    if (err && err.name === 'AbortError') throw err; // 用户取消：原样上抛，不当错误处理
     throw new LLMError(`无法访问本地网关（服务是否在运行？）：${err.message}`);
   }
   const data = await res.json().catch(() => ({}));
@@ -63,14 +65,14 @@ export function extractJson(text) {
  * 结构化生成：system+user → JSON → validate(data)→{ok,errors}；
  * 不合法就把错误清单回传模型修复，最多 retries 次。
  */
-export async function chatJson({ system, user, validate, retries = 2, temperature = 0.6, maxTokens, settings }) {
+export async function chatJson({ system, user, validate, retries = 2, temperature = 0.6, maxTokens, settings, signal }) {
   const messages = [
     { role: 'system', content: system },
     { role: 'user', content: user },
   ];
   let lastErrors = [];
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const text = await callChat({ messages, temperature, maxTokens, settings });
+    const text = await callChat({ messages, temperature, maxTokens, settings, signal });
     let data;
     try {
       data = extractJson(text);

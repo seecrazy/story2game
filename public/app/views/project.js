@@ -12,7 +12,7 @@ import { allEndings } from '../engine/player-core.js';
 import { openPlayer, saveKeyOf, loadSave } from './player.js';
 
 const CN_NUM = ['壹', '贰', '叁', '肆', '伍'];
-const busy = {}; // projectId -> stage 防重复提交
+const busy = {}; // projectId -> { key, controller } 防重复提交 + 支持取消
 
 export function renderProject(id, step, { open, rerender }) {
   const view = document.getElementById('view');
@@ -46,9 +46,13 @@ export function renderProject(id, step, { open, rerender }) {
     <div class="step-body" id="step-body"></div>`;
 
   const body = view.querySelector('#step-body');
-  const stage = busy[p.id];
+  const stage = busy[p.id]?.key;
   if (stage) {
-    body.innerHTML = `${Spinner(STAGE_LABEL[stage])}<div class="spinner-sub">视原稿长度与网络情况，通常需要 10~40 秒；此期间请保持页面打开。</div>`;
+    body.innerHTML = `
+      ${Spinner(STAGE_LABEL[stage])}
+      <div class="spinner-sub">视原稿长度与网络情况，通常需要 10~40 秒；此期间请保持页面打开。</div>
+      <div class="spinner-cancel"><button class="btn ghost sm" id="stage-cancel">${icon('x', 13)} 取消本次生成</button></div>`;
+    body.querySelector('#stage-cancel').onclick = () => busy[p.id]?.controller?.abort();
     return;
   }
   const renderers = [renderSourceStep, renderAnalysisStep, renderGenreStep, renderGddStep, renderProtoStep];
@@ -64,15 +68,20 @@ const STAGE_LABEL = {
 
 async function runStage(p, stageKey, fn, { rerender, onDone }) {
   if (busy[p.id]) return;
-  busy[p.id] = stageKey;
+  const controller = new AbortController();
+  busy[p.id] = { key: stageKey, controller };
   rerender();
   try {
-    await fn();
+    await fn(controller.signal);
     delete busy[p.id];
     onDone?.();
   } catch (err) {
     delete busy[p.id];
     rerender();
+    if (err && err.name === 'AbortError') {
+      toast('已取消本次生成');
+      return; // 用户主动取消：不弹错误框
+    }
     showError(err, () => rerender());
   }
 }
@@ -155,8 +164,8 @@ function renderSourceStep(body, p, { open, rerender }) {
     runStage(
       p,
       'analyze',
-      async () => {
-        p.analysis = await analyzeSource(p);
+      async (signal) => {
+        p.analysis = await analyzeSource({ ...p, signal });
         upsertProject(p);
       },
       { rerender, onDone: () => { toast('解析完成'); open(`#/p/${p.id}/2`); } },
@@ -209,8 +218,8 @@ function renderAnalysisStep(body, p, { open, rerender }) {
     runStage(
       p,
       'analyze',
-      async () => {
-        p.analysis = await analyzeSource(p);
+      async (signal) => {
+        p.analysis = await analyzeSource({ ...p, signal });
         upsertProject(p);
       },
       { rerender, onDone: () => toast('已重新解析') },
@@ -284,8 +293,8 @@ function renderGenreStep(body, p, { open, rerender }) {
     runStage(
       p,
       'gdd',
-      async () => {
-        p.gdd = await generateGdd(p);
+      async (signal) => {
+        p.gdd = await generateGdd({ ...p, signal });
         upsertProject(p);
       },
       { rerender, onDone: () => { toast('设计案已生成'); open(`#/p/${p.id}/4`); } },
@@ -296,8 +305,8 @@ function renderGenreStep(body, p, { open, rerender }) {
     runStage(
       p,
       'recommend',
-      async () => {
-        p.recommendations = await recommendTypes(p);
+      async (signal) => {
+        p.recommendations = await recommendTypes({ ...p, signal });
         if (!regenerate && !p.chosenType) p.chosenType = p.recommendations.candidates[0].type;
         upsertProject(p);
       },
@@ -418,8 +427,8 @@ function renderGddStep(body, p, { open, rerender }) {
     runStage(
       p,
       'script',
-      async () => {
-        p.script = await generateScript(p);
+      async (signal) => {
+        p.script = await generateScript({ ...p, signal });
         upsertProject(p);
       },
       { rerender, onDone: () => { toast('可玩剧本已生成'); open(`#/p/${p.id}/5`); } },
@@ -430,8 +439,8 @@ function renderGddStep(body, p, { open, rerender }) {
     runStage(
       p,
       'gdd',
-      async () => {
-        p.gdd = await generateGdd(p);
+      async (signal) => {
+        p.gdd = await generateGdd({ ...p, signal });
         upsertProject(p);
       },
       { rerender, onDone: () => toast('设计案已生成') },
@@ -503,8 +512,8 @@ function renderProtoStep(body, p, { open, rerender }) {
     runStage(
       p,
       'script',
-      async () => {
-        p.script = await generateScript(p);
+      async (signal) => {
+        p.script = await generateScript({ ...p, signal });
         upsertProject(p);
         localStorage.removeItem(saveKeyOf(p.id)); // 新剧本重置存档
       },

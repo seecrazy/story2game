@@ -11,7 +11,7 @@ function strArray(v, min = 0) { return Array.isArray(v) && v.length >= min && v.
 
 // ---------- 第一步：解析原稿 ----------
 
-export async function analyzeSource({ title, sourceType, source }) {
+export async function analyzeSource({ title, sourceType, source, signal }) {
   const system =
     '你是一位资深游戏制作人兼剧本医生，擅长把小说、短剧、电影、动画拆解成可改编游戏的素材库。' + JSON_ONLY;
   const user = `请解析下面这部${sourceTypeLabel(sourceType)}《${title}》的原稿，提取改编游戏所需的要素。
@@ -43,12 +43,12 @@ ${sliceSource(source)}`;
     return errors.length ? { ok: false, errors } : { ok: true };
   };
 
-  return chatJson({ system, user, validate, temperature: 0.4, maxTokens: 2000 });
+  return chatJson({ system, user, validate, temperature: 0.4, maxTokens: 2000, signal });
 }
 
 // ---------- 第二步：类型推荐 ----------
 
-export async function recommendTypes({ title, sourceType, source, analysis }) {
+export async function recommendTypes({ title, sourceType, source, analysis, signal }) {
   const system =
     '你是游戏类型顾问，熟悉视觉小说、文字冒险、卡牌构筑、模拟经营、Roguelike、解谜、养成、策略等品类的适配边界。' + JSON_ONLY;
   const user = `基于以下解析结果，为《${title}》（${sourceTypeLabel(sourceType)}）推荐 3~4 个最合适的游戏改编类型。
@@ -74,14 +74,14 @@ ${JSON.stringify(analysis, null, 0)}
     return errors.length ? { ok: false, errors } : { ok: true };
   };
 
-  const data = await chatJson({ system, user, validate, temperature: 0.7, maxTokens: 1500 });
+  const data = await chatJson({ system, user, validate, temperature: 0.7, maxTokens: 1500, signal });
   data.candidates.sort((a, b) => b.fit - a.fit);
   return data;
 }
 
 // ---------- 第三步：设计案（GDD） ----------
 
-export async function generateGdd({ title, sourceType, analysis, chosenType }) {
+export async function generateGdd({ title, sourceType, analysis, chosenType, signal }) {
   const system =
     '你是主策划，写一份能直接指导原型开发的游戏设计案。中文，术语准确，不说空话。' + JSON_ONLY;
   const user = `为《${title}》（${sourceTypeLabel(sourceType)}）撰写游戏设计案，改编方向是「${chosenType}」。
@@ -114,12 +114,12 @@ ${JSON.stringify(analysis)}
     return errors.length ? { ok: false, errors } : { ok: true };
   };
 
-  return chatJson({ system, user, validate, temperature: 0.7, maxTokens: 3500 });
+  return chatJson({ system, user, validate, temperature: 0.7, maxTokens: 3500, signal });
 }
 
 // ---------- 第四步：可玩剧本脚本 ----------
 
-export async function generateScript({ title, sourceType, analysis, chosenType, gdd }) {
+export async function generateScript({ title, sourceType, analysis, chosenType, gdd, signal }) {
   const system =
     '你是叙事系统设计师，写可以直接跑在文字冒险引擎上的分支剧本。文笔要好，选择要有真实代价。' + JSON_ONLY;
   const user = `为《${title}》生成「${chosenType}」方向的可玩原型剧本，一局 8~15 个场景、3~5 个结局。
@@ -154,7 +154,7 @@ ${JSON.stringify({ worldview: analysis?.worldview, conflicts: analysis?.conflict
 
   const validate = (d) => validateScript(d);
 
-  return chatJson({ system, user, validate, retries: 3, temperature: 0.8, maxTokens: 4500 });
+  return chatJson({ system, user, validate, retries: 3, temperature: 0.8, maxTokens: 4500, signal });
 }
 
 function sliceSource(source) {

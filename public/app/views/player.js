@@ -10,6 +10,8 @@ import {
 // 严格模式下赋值会直接 ReferenceError 打断渲染）
 let typing = null;
 
+import { sourceTypeLabel } from '../store.js';
+
 export function saveKeyOf(projectId) {
   return `xizao.save.${projectId}`;
 }
@@ -32,7 +34,7 @@ export function openPlayer(project, { resume = false, onClose }) {
   const root = el(`<div class="player" role="dialog" aria-label="试玩">
     <div class="player-top">
       <button class="icon-btn light" id="pl-exit" title="退出试玩（Esc）">${icon('x', 16)}</button>
-      <div class="player-title"><strong>${esc(script.title)}</strong><span>${esc(project.title)}</span></div>
+      <div class="player-title"><strong>${esc(script.title)}</strong><span>${sourceTypeLabel(project.sourceType)}改编</span></div>
       <div class="player-progress" id="pl-progress"></div>
     </div>
     <div class="player-stats" id="pl-stats"></div>

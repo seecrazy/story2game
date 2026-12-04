@@ -5,15 +5,15 @@
 ## 当前状态
 
 - 产品闭环已完整：原稿 → 解析 → 选型（可自定义）→ 设计案 → 可玩原型 → 导出（GDD.md / 独立 HTML）。
-- 测试 30/30 绿：`node --test "tests/*.test.mjs"`（无独立 Node 时先 `export PATH="$PWD/tools:$PATH"`）。
+- 测试 35/35 绿：`node --test "tests/*.test.mjs"`（无独立 Node 时先 `export PATH="$PWD/tools:$PATH"`）。
 - 本地服务：`node server.mjs` → http://127.0.0.1:4173（静态文件 no-store，改前端代码刷新即可）。
-- LLM 接入：右上角「设置」填 Base URL / 模型 / API Key，或环境变量 `S2G_BASE_URL` / `S2G_MODEL` / `S2G_API_KEY`；连接测试会展示上游真实响应体。
+- LLM 接入：右上角「设置」填 Base URL / 模型 / API Key，或环境变量 `S2G_BASE_URL` / `S2G_MODEL` / `S2G_API_KEY`；连接测试会展示上游真实响应体；生成过程可随时「取消本次生成」。
+- ABoost 闭环已完成：工程验证通过；对抗 QA 7 项（3 P1 + 4 P2）修复于 0e16cb0；taste-critic 首轮 4.0 → 修磨 a32f864 → 复审 4.5 放行，复审后追加修复 3 个 P2。评审截图存于 .review/（不入库）。
 
 ## 下一步（按优先级）
 
-1. 完成浏览器实机走查与 ABoost 双评审修复（见 docs/PROGRESS.md「进行中」）。
-2. 用真实 Key 跑一遍四段管线的长文本（>3000 字原稿）表现，必要时调 prompt 与 max_tokens。
-3. 若要扩展玩法模板：建议在 script schema 上加 `mode` 字段扩展，勿另起引擎。
+1. 用真实 Key 跑一遍四段管线的长文本（>3000 字原稿）表现，必要时调 prompt 与 max_tokens。
+2. 若要扩展玩法模板：建议在 script schema 上加 `mode` 字段扩展，勿另起引擎。
 
 ## 未解决的问题
 
