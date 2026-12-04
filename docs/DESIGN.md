@@ -60,7 +60,9 @@ OpenAI 兼容端点（默认 open.bigmodel.cn，用户可换）
 
 **游戏程序**（LLM 产物）：`globalThis.GAME = { meta, world, stats, init(ctx), update(ctx, dt) }`，只准用 ctx API。`wrapGame()`（codegen.mjs）以严格模式 + 遮蔽全局（window/document/fetch/计时器…）包裹；**无头测试与最终产物用同一包裹**，堆栈行号已校正。
 
-**玩法计划 plan**（LLM 产物，过 validatePlan）：`{ stack, stackReason, title, goal, view, perspective, stylized, controls, coreLoop, mechanics, stats, entities, win, lose, art, sessionSeconds }`；`coercePlan` 按所选栈纠正视角/画面并收紧边界。
+**玩法计划 plan**（LLM 产物，过 validatePlan）：`{ stack, stackReason, title, goal, view, perspective, stylized, controls, coreLoop, mechanics, stats, entities, win, lose, art, sessionSeconds }`；`coercePlan` 按所选栈纠正视角/画面并收紧边界（art.mood 六字段同域钳制、色值须 #RRGGBB）。
+
+**氛围 mood**（设计案美术方向 → 画面的桥）：`world.mood = { fog 雾浓度, light 光照, warm 色温, celestial 天体, mountains 远山层数, particles 氛围粒子 }`，内核解析钳制、视图渲染——3D 用一张全景背景板（天空渐变 + 天体 + 山色按雾色大气透视分层的远山剪影，周期山脊可无缝环绕）+ 参数化雾距 + 暖冷光 + 跟随玩家的粒子云 + 接地暗斑；2D 横版同口径（视差远山 + 雾柱边界 + 粒子）；HUD 主题色由 palette 派生（CSS 变量注入）。规划提示词要求 art 的 hex 取自设计案 artDirection.palette、mood 按美术方向填写（水墨云雾→高 fog 等）；写码规则要求 world.palette/world.mood 照 art 落地。旧游戏无 mood 时走缺省氛围，不回归。Cocos 视图本期未接 mood（画面接近旧版 Web，注册表 fit 已如实标注）。
 
 **选型配置器 genreProfile / 剧本 script / 存档 save**：同前（11 维配置器、schema 校验、结局图鉴、不可变状态机）。
 
@@ -79,6 +81,7 @@ OpenAI 兼容端点（默认 open.bigmodel.cn，用户可换）
 | 抓取跟随脚本跳转 + 反爬识别 | 真实站点换域名用 JS 跳转；人机验证页喂给模型是负资产，如实报错并引导粘贴 |
 | 本地网关而非浏览器直连 LLM | 上游普遍无 CORS 头；密钥经内存转发不落盘；探活能统一读响应体 |
 | 校验驱动的修复重试（chatJson） | LLM 输出不可信；错误清单回传模型自动修，比静默降级诚实 |
+| 美术方向由视图层承载（mood 词汇），不靠 LLM 画贴图 | LLM 只声明意图（六个氛围参数 + 色板），渲染由确定性代码执行——同一词汇水墨/治愈/科技通吃，产物稳定不翻车 |
 | 首访播种两部完整示例 | 无 Key 首访不是死白屏；示例数据结构与 LLM 产物完全同构 |
 | 无构建、零 npm 依赖 | 工具类小体量产品，安装即用；node --test 覆盖核心 |
 | tools/node shim（ELECTRON_RUN_AS_NODE） | 本机无独立 Node 时借用 ZCode 的 Electron Node，测试/服务不断档 |

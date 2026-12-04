@@ -2,7 +2,19 @@
 
 更新时间：2026-12-05
 
-## 已完成（本轮：四需求落地 —— 自主游戏开发 / 链接取稿 / 参考游戏 / 后台作业）
+## 已完成（本轮：设计案美术方向 → 生成画面贯通，ABoost 打磨）
+
+- [x] **断点诊断**：设计案 artDirection 写得好（水墨云雾/和风配色/柔光），但渲染层没有承载词汇——旧产物是「网格地面 + 灰圆锥占位山 + 白平光」的程序员原型观感（Before 截图留证）。
+- [x] **氛围词汇 world.mood**（`kernel.js`）：`{ fog, light, warm, celestial, mountains, particles }` 六字段解析钳制；旧游戏无 mood 走缺省（fog .45 / 山 2 层 / motes），不回归。
+- [x] **3D 视图美术**（`view-3d.js`）：全景背景板一张搞定天空渐变 + 天体（月/日光晕）+ 分层远山剪影（周期山脊无缝环绕、山色按雾色大气透视、山脚雾带晕边）；雾距参数化；光色温插值（暖柔↔冷峻）；地面径向渐隐（**无光照材质**保证与雾逐像素融合不出色带）+ plain 去网格（voxel 保留）；跟随玩家的氛围粒子云（motes/petals/embers/snow 四气质）；非发光体接地暗斑；边界改雾墙。
+- [x] **2D 视图美术**（`view-2d.js`）：横版同口径（天空渐变 + 天体 + 视差多层远山 + 山脚雾带 + 花瓣/落雪等粒子 + 色温罩光 + 渐隐雾柱边界 + 接地暗斑）；俯视保持克制（场地柔化 + 粒子）。
+- [x] **HUD 主题**（`kernel.css` + boot）：强调色/标题色从游戏 palette 派生成 CSS 变量注入，开始/胜负画面与游戏世界同色系。
+- [x] **管线贯通**（`prompts.js`）：规划提示词 art 结构扩 mood 六字段，要求 hex 取自设计案 artDirection.palette、mood 按美术方向映射（水墨云雾→fog 0.6~0.9、柔光→warm 高、恐怖→低光冷调…）；coercePlan 收紧 art（色值 #RRGGBB、mood 同域钳制）；KERNEL_API_DOC 与 CODE_RULES 写明 world.palette/world.mood 落地义务；示例程序带 mood 用法。
+- [x] **实机验证**：既有《火眼金睛·三打白骨精》产物刷新内核后重开——远山/月/浓雾/尘光可见、游玩正常；2D 横版新验证页（落樱暖阳治愈向）同样成立，证明词汇非水墨专用；鉴赏分析三轮迭代修掉地平线色带、山脊锯齿、悬浮感。
+- [x] **测试 116/116 绿**：+7（mood 解析钳制/旧游戏兼容/非法回落；coercePlan art 与 mood；规划提示词结构）。
+- [x] **边界如实标注**：Cocos 视图本期未接 mood（STACKS.fit 与设计文档注明）；旧产物目录不自动升级（重跑打包即得新视图）。
+
+## 已完成（前轮：四需求落地 —— 自主游戏开发 / 链接取稿 / 参考游戏 / 后台作业）
 
 - [x] **可玩游戏内核**（`public/app/kernel/`）：`kernel.js` 纯模拟（实体/物理/输入/音效/HUD）+ 浏览器启动器；`[[SIM-END]]` 标记切片供 Node / Cocos 共用；view-3d.js（three r128）/ view-2d.js（Canvas 2D）；游戏程序只准用 ctx API。
 - [x] **无头测试 harness**（`server/game-test.mjs`）：vm 沙箱加载与产物相同的隔离包裹；违禁 API 静态检查；挂机 6s / 主动游玩 60s / 乱按 25s 三局 + 不变量（坐标/血量有限数）+ 通关探针（按 plan.entities 角色瞬移试探）；报告（checks/errors/warnings/metrics）既作门禁也展示给用户。

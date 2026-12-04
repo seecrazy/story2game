@@ -89,6 +89,37 @@ test('coercePlan：按计划自己的 stack 纠正视角与画面，并收紧字
   assert.equal(orphan.perspective, 'side'); // Web 3D 支持横版，保留
 });
 
+test('coercePlan：art 的 mood 收敛到合法域，色值须是 #RRGGBB（水墨志怪典型配置原样通过）', () => {
+  const good = coercePlan(plan({
+    art: {
+      sky: '#2E4057', fog: '#8FA3B8', player: '#E8C86A', accent: '#D94F4F', broken: 'red',
+      mood: { fog: 0.75, light: 0.4, warm: 0.2, celestial: 'moon', mountains: 3, particles: 'snow' },
+      notes: '远山冷月，妖气与佛光对比',
+    },
+  }));
+  assert.deepEqual(good.art.mood, { fog: 0.75, light: 0.4, warm: 0.2, celestial: 'moon', mountains: 3, particles: 'snow' });
+  assert.equal(good.art.sky, '#2E4057');
+  assert.equal(good.art.broken, undefined, '非 hex 色直接丢弃，交给内核默认');
+  assert.equal(good.art.notes, '远山冷月，妖气与佛光对比');
+
+  const messy = coercePlan(plan({
+    art: { sky: '蓝色', mood: { fog: 9, light: -2, warm: '暖', celestial: 'ufo', mountains: 12, particles: 'flies' } },
+  }));
+  assert.deepEqual(messy.art.mood, { fog: 1, light: 0, warm: 0.5, celestial: 'none', mountains: 4, particles: 'motes' });
+  assert.equal(messy.art.sky, undefined);
+
+  // art 缺省时不硬造，validatePlan 也不要求
+  assert.equal(coercePlan(plan({ art: undefined })).art, undefined);
+});
+
+test('规划提示词：art 结构带 mood 六字段，并要求落实设计案 artDirection', () => {
+  const { user } = buildPlanPrompt({ project, stacks: STACKS });
+  assert.match(user, /"mood":\{"fog"/);
+  assert.match(user, /artDirection\.palette/);
+  assert.match(user, /水墨云雾→fog 0\.6~0\.9/);
+  assert.match(user, /celestial 用 "moon" 或 "none"/);
+});
+
 test('落定选型：模型选得对 → 采用并保留它的理由', () => {
   const r = settleStack(plan(), { env: envWith(false) });
   assert.equal(r.origin, 'model');

@@ -1,0 +1,59 @@
+// 内核氛围配置：world.mood 解析与钳制——设计案美术方向落进渲染的入口
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import url from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+await import(url.pathToFileURL(path.join(here, '..', 'public', 'app', 'kernel', 'kernel.js')).href);
+const S2G = globalThis.S2G;
+
+const Game = { meta: { title: 't' }, world: {}, init() {}, update() {} };
+
+test('world.mood：各字段按域钳制，枚举字段非法回落默认', () => {
+  const sim = S2G.createSim({
+    ...Game,
+    world: { mood: { fog: 5, light: -1, warm: 0.3, celestial: 'ufo', mountains: 9, particles: ' frogs' } },
+  });
+  const m = sim.state.world.mood;
+  assert.equal(m.fog, 1, 'fog 超上限钳到 1');
+  assert.equal(m.light, 0, 'light 负值钳到 0');
+  assert.equal(m.warm, 0.3);
+  assert.equal(m.celestial, 'none', '非法天体回落 none');
+  assert.equal(m.mountains, 4, 'mountains 超上限钳到 4');
+  assert.equal(m.particles, 'motes', '非法粒子回落 motes');
+});
+
+test('world.mood：合法取值原样通过（水墨志怪的典型配置）', () => {
+  const sim = S2G.createSim({
+    ...Game,
+    world: { mood: { fog: 0.75, light: 0.4, warm: 0.2, celestial: 'moon', mountains: 3, particles: 'snow' } },
+  });
+  const m = sim.state.world.mood;
+  assert.deepEqual({ ...m }, { fog: 0.75, light: 0.4, warm: 0.2, celestial: 'moon', mountains: 3, particles: 'snow' });
+});
+
+test('旧游戏兼容：没有 mood 字段也有缺省氛围，可正常跑帧', () => {
+  const sim = S2G.createSim({ ...Game, world: { bounds: 10 } });
+  const m = sim.state.world.mood;
+  assert.equal(m.fog, 0.45);
+  assert.equal(m.mountains, 2);
+  assert.equal(m.particles, 'motes');
+  assert.equal(m.celestial, 'none');
+  for (let i = 0; i < 30; i++) sim.step(1 / 60);
+  assert.equal(sim.state.frame, 30, '模拟照常推进');
+});
+
+test('mood 声明在 meta 上不生效：只认 world.mood（与 palette/stylized 的口径一致）', () => {
+  const sim = S2G.createSim({ ...Game, meta: { mood: { fog: 1 } }, world: {} });
+  assert.equal(sim.state.world.mood.fog, 0.45);
+});
+
+test('mood 是普通配置对象：数值字段非法（字符串/NaN）回落默认而不是崩', () => {
+  const sim = S2G.createSim({ ...Game, world: { mood: { fog: '浓', light: NaN, mountains: '三' } } });
+  const m = sim.state.world.mood;
+  assert.equal(m.fog, 0.45);
+  assert.equal(m.light, 0.7);
+  assert.equal(m.mountains, 2);
+});

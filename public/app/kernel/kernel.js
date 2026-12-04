@@ -14,9 +14,24 @@
     wall: '#8c8373', obstacle: '#8c8373', player: '#e8dfc8',
     enemy: '#b3402a', collect: '#e8b34a', npc: '#4a6741', accent: '#b3402a',
   };
+  var CELESTIALS = { sun: 1, moon: 1, none: 1 };
+  var PARTICLE_KINDS = { none: 1, motes: 1, petals: 1, embers: 1, snow: 1 };
   var SHAPES = { box: 1, sphere: 1, octa: 1, cone: 1, cyl: 1 };
   var PERSPECTIVES = { fp: 1, tp: 1, 'top-down': 1, side: 1, iso: 1 };
   var MAX_ENTITIES = 600;
+
+  /** 氛围配置：视图层据此渲染远山 / 雾 / 光色 / 天体 / 粒子。缺省值让旧游戏也自带基础氛围 */
+  function normalizeMood(m) {
+    m = m && typeof m === 'object' ? m : {};
+    return {
+      fog: num(m.fog, 0, 1, 0.45),                                  // 雾浓度（水墨云雾调高）
+      light: num(m.light, 0, 1, 0.7),                               // 光照强度（柔光治愈中高，恐怖压低）
+      warm: num(m.warm, 0, 1, 0.5),                                 // 色温：0 冷峻 → 1 暖柔
+      celestial: CELESTIALS[m.celestial] ? m.celestial : 'none',    // 'sun' | 'moon' | 'none'
+      mountains: Math.round(num(m.mountains, 0, 4, 2)),             // 远山剪影层数
+      particles: PARTICLE_KINDS[m.particles] ? m.particles : 'motes',
+    };
+  }
 
   function num(v, min, max, dflt) {
     return typeof v === 'number' && isFinite(v) ? Math.max(min, Math.min(max, v)) : dflt;
@@ -54,6 +69,7 @@
       view: (gw.view === '2d' || gm.view === '2d') ? '2d' : '3d',
       showHp: gw.showHp !== false,
       palette: Object.assign({}, DEFAULT_PALETTE, gw.palette || {}),
+      mood: normalizeMood(gw.mood),
     };
     var meta = {
       title: String(gm.title || 'Game'),
@@ -374,6 +390,17 @@
     var sim = null, view = null, running = false, raf = 0, last = 0, acc = 0, runs = 0, audioCtx = null;
     var seedBase = (Date.now() % 2147483646) | 0;
 
+    // HUD 主题：覆盖层的强调色 / 标题色从游戏色板派生，画面与 UI 一体
+    function relLum(hex) {
+      var m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+      if (!m) return 0;
+      return (0.2126 * parseInt(m[1].slice(0, 2), 16) + 0.7152 * parseInt(m[1].slice(2, 4), 16) + 0.0722 * parseInt(m[1].slice(4, 6), 16)) / 255;
+    }
+    function applyTheme(P) {
+      root.style.setProperty('--s2g-accent', P.accent || DEFAULT_PALETTE.accent);
+      root.style.setProperty('--s2g-title', relLum(P.collect) > 0.52 ? P.collect : '#f5efe2');
+    }
+
     function beep(freq, dur, type, gain, delay) {
       try {
         audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
@@ -397,6 +424,7 @@
       if (view) { try { view.dispose(); } catch (e) { /* ignore */ } view = null; }
       sim = createSim(Game, { seed: seedBase + runs });
       runs++;
+      applyTheme(sim.state.palette);
       view = opts.createView({ state: sim.state, world: sim.state.world, container: viewHost });
       el.tip.textContent = sim.state.meta.controls.join(' · ');
     }

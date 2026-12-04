@@ -5,6 +5,9 @@
    ============================================================ */
 
 .s2g-root {
+  /* 主题变量：由 boot() 从游戏色板注入（accent 强调 / title 大标题），未注入时用墨色默认 */
+  --s2g-accent: #b3402a;
+  --s2g-title: #f5efe2;
   position: fixed; inset: 0; overflow: hidden;
   background: #101216;
   font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -28,7 +31,7 @@
 }
 .s2g-stat-n { font-size: 12.5px; letter-spacing: 0.14em; color: #d9d1c0; white-space: nowrap; }
 .s2g-stat-bar { display: block; height: 3px; min-width: 72px; background: rgba(245, 239, 226, 0.18); }
-.s2g-stat-bar i { display: block; height: 100%; background: #d8583f; transition: width 0.25s ease; }
+.s2g-stat-bar i { display: block; height: 100%; background: var(--s2g-accent); transition: width 0.25s ease; }
 .s2g-stat-v { font-size: 12.5px; color: #f5efe2; min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* 目标与计时（右上） */
@@ -49,7 +52,7 @@
 .s2g-hp[hidden] { display: none; }
 .s2g-hp-l { font-size: 11px; letter-spacing: 0.22em; color: #d9d1c0; }
 .s2g-hp-t { width: 220px; max-width: 46vw; height: 6px; background: rgba(245, 239, 226, 0.18); }
-.s2g-hp-b { height: 100%; width: 100%; background: #d8583f; transition: width 0.15s ease; }
+.s2g-hp-b { height: 100%; width: 100%; background: var(--s2g-accent); transition: width 0.15s ease; }
 
 /* 浮现提示与操作提示 */
 .s2g-msg {
@@ -80,10 +83,10 @@
 @keyframes s2gFade { from { opacity: 0; } }
 .s2g-overlay h1 {
   font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, SimSun, Georgia, serif;
-  font-size: clamp(26px, 4.4vw, 46px); font-weight: 700; letter-spacing: 0.14em; color: #f5efe2;
+  font-size: clamp(26px, 4.4vw, 46px); font-weight: 700; letter-spacing: 0.14em; color: var(--s2g-title);
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6);
 }
-.s2g-overlay.win h1 { color: #f0d9a8; }
+.s2g-overlay.win h1 { color: var(--s2g-title); }
 .s2g-overlay.lose h1, .s2g-overlay.fail h1 { color: #e8977a; }
 .s2g-goalline { font-size: 15.5px; line-height: 1.7; color: #d9d1c0; max-width: 540px; }
 .s2g-controls { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 600px; margin: 6px 0 10px; }
@@ -96,10 +99,10 @@
 .s2g-btn {
   font: 15px/1 inherit; letter-spacing: 0.24em; text-indent: 0.24em;
   padding: 13px 34px; margin-top: 6px;
-  background: #b3402a; color: #fff; border: 1px solid #b3402a; border-radius: 2px;
+  background: var(--s2g-accent); color: #fff; border: 1px solid var(--s2g-accent); border-radius: 2px;
   cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease;
 }
-.s2g-btn:hover { background: #93321f; border-color: #93321f; }
+.s2g-btn:hover { filter: brightness(0.86); }
 .s2g-hint { font-size: 12px; letter-spacing: 0.08em; color: rgba(217, 209, 192, 0.82); }
 .s2g-meta { font-size: 13.5px; color: #d9d1c0; }
 

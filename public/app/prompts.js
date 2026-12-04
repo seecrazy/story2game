@@ -191,7 +191,7 @@ export const STACKS = [
   {
     id: 'cocos-creator', name: 'Cocos Creator', tech: 'Cocos Creator 3.x 工程', always: false,
     brief: '生成可在 Cocos Creator 中打开与构建的工程（需本机已安装 Creator，生成后自动做无头构建验证）',
-    fit: '要在引擎里继续开发、发布多平台的正式项目；构建较慢，表现与 Web 3D 相同',
+    fit: '要在引擎里继续开发、发布多平台的正式项目；构建较慢，画面接近 Web 3D（远山/氛围粒子等 mood 渲染暂只在 Web 视图生效）',
     views: ['3d'], perspectives: ['fp', 'tp', 'top-down', 'side', 'iso'],
   },
 ];
@@ -252,7 +252,7 @@ ${stackTable(stacks)}
   "entities": [{"kind":"orb","role":"收集品","behavior":"原地漂浮"}],
   "win": "胜利条件（可在 1~3 分钟内达成）",
   "lose": "失败条件（公平、可避免）",
-  "art": {"sky":"#87a6c4","ground":"#7a9b5e","player":"#e8dfc8","enemy":"#b3402a","collect":"#e8b34a","accent":"#b3402a","notes":"一句话美术意图"},
+  "art": {"sky":"#…","fog":"#…","ground":"#…","player":"#…","enemy":"#…","collect":"#…","accent":"#…","mood":{"fog":0.6,"light":0.6,"warm":0.4,"celestial":"moon","mountains":3,"particles":"motes"},"notes":"一句话美术意图"},
   "sessionSeconds": 150
 }
 
@@ -261,8 +261,39 @@ ${stackTable(stacks)}
 - 玩法要把「类型配置」与「改编抓手」真正做成机制（如检定制→属性门槛选项；资源经营→三种资源互相牵制），不是换皮收集游戏；
 - 机制 3~5 条，每条都要能在 update 函数里实现；每条注明玩家动作与系统反馈；
 - stats 0~4 项，id 用英文；entities 列出主要实体种类（kind 用英文、role 用中文）；
-- 美术色板须符合设计案美术方向与题材；有参考游戏时，玩法手感与配色向它靠拢。`;
+- art 必须落实设计案的 artDirection：每个 hex 尽量直接取自 artDirection.palette（按 usage 语义对应：天空/远景→sky、雾与地平线→fog、地面植被→ground、主角→player、敌对与妖异→enemy、收集物/光效→collect、警示与强调→accent），缺的按同气质补齐；
+- art.mood 用六个氛围参数表达美术方向：水墨云雾→fog 0.6~0.9；柔光治愈→warm 0.6~0.85 且 light 0.6~0.8；恐怖阴森→light 0.25~0.5、warm 0~0.3、celestial 用 "moon" 或 "none"；火场余烬→particles "embers"，落雪→"snow"，飞花→"petals"，尘光萤火→"motes"；远山层数 mountains 0~4 按场景定（山岭 3~4，室内/平原 0~1）；
+- 有参考游戏时，玩法手感与配色向它靠拢。`;
   return { system, user, validate: (plan) => validatePlan(plan, { stacks, forced }) };
+}
+
+/** 氛围参数规整（与内核 normalizeMood 同口径）：越界钳制、非法回落默认 */
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+const CELESTIALS = ['sun', 'moon', 'none'];
+const PARTICLE_KINDS = ['none', 'motes', 'petals', 'embers', 'snow'];
+function coerceMood(m) {
+  m = m && typeof m === 'object' ? m : {};
+  const c01 = (v, d) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : d);
+  const mountains = Number(m.mountains);
+  return {
+    fog: c01(m.fog, 0.45),
+    light: c01(m.light, 0.7),
+    warm: c01(m.warm, 0.5),
+    celestial: CELESTIALS.includes(m.celestial) ? m.celestial : 'none',
+    mountains: Number.isFinite(mountains) ? Math.max(0, Math.min(4, Math.round(mountains))) : 2,
+    particles: PARTICLE_KINDS.includes(m.particles) ? m.particles : 'motes',
+  };
+}
+/** art 规整：色值须是 #RRGGBB（否则丢弃交由内核默认），mood 收敛，notes 限长 */
+function coerceArt(art) {
+  if (!art || typeof art !== 'object') return undefined;
+  const out = {};
+  for (const k of ['sky', 'fog', 'ground', 'player', 'enemy', 'collect', 'accent', 'npc', 'wall', 'obstacle']) {
+    if (HEX_RE.test(String(art[k] || ''))) out[k] = String(art[k]);
+  }
+  out.mood = coerceMood(art.mood);
+  out.notes = String(art.notes || '').slice(0, 80);
+  return out;
 }
 
 /** 把模型给的计划规整到所选技术栈允许的范围（视角/画面不合规时直接纠正，而不是整轮重试） */
@@ -284,7 +315,8 @@ export function coercePlan(plan) {
     max: Number.isFinite(Number(s.max)) ? Number(s.max) : (Number.isFinite(Number(s.value)) ? Number(s.value) : 10),
   })).map((s) => ({ ...s, min: 0, max: Math.max(s.max, s.value) }));
   out.entities = Array.isArray(out.entities) ? out.entities.filter((e) => e && e.kind).map((e) => ({ kind: String(e.kind), role: String(e.role || ''), behavior: String(e.behavior || '') })) : [];
-  out.sessionSeconds = Number.isFinite(Number(out.sessionSeconds)) ? Math.max(30, Math.min(300, Number(out.sessionSeconds))) : 150;
+  if (out.art) out.art = coerceArt(out.art);
+  out.sessionSeconds = Number.isFinite(out.sessionSeconds) ? Math.max(30, Math.min(300, Number(out.sessionSeconds))) : 150;
   return out;
 }
 
@@ -323,7 +355,8 @@ ctx.input                          按键状态 {up,down,left,right,jump,fire,ac
 ctx.inputDir()                     相机相对的移动方向 {x,z}（世界坐标、已归一化；无输入为 0,0）
 ctx.tankMove(dt, speed, turnSpeed) 仅第一人称(fp)：W/S 前后、A/D 转向，写入 player.face/vx/vz，之后仍需调用 ctx.stepBody(player, dt)
 ctx.data                           游戏私有状态对象（计时器、波次等存这里，不要用全局变量）
-ctx.world / ctx.stats              配置与 HUD 属性表（只读）；ctx.palette 色板（可改字段，画面实时生效）
+ctx.world / ctx.stats              配置与 HUD 属性表（只读）；ctx.palette 色板（可改字段，画面实时生效：sky 天空、fog 雾与远山基色、ground 地面、player/enemy/collect/npc 实体色、accent UI 强调色）
+ctx.world.mood                     氛围配置，在 world.mood 声明（视图自动渲染远山/雾/光/粒子）：{ fog 雾浓度0~1, light 光照0~1, warm 色温0冷~1暖, celestial 'sun'|'moon'|'none', mountains 远山层数0~4, particles 'motes'|'petals'|'embers'|'snow'|'none' }
 ctx.bounds                         世界半宽，坐标范围 ±bounds
 ctx.spawn(props)                   生成实体并返回。props：{kind, tag, x,y,z, shape:'box'|'sphere'|'octa'|'cone'|'cyl', w,h,d(盒子尺寸) 或 r(半径), color:'#RRGGBB', emissive:是否发光, hp, maxHp, solid:是否实心(可站上/会挡路), face:朝向弧度, data:{}}
 ctx.remove(e)                      移除实体
@@ -350,7 +383,11 @@ export const EXAMPLE_GAME_SRC = `globalThis.GAME = {
     perspective: 'tp',
     view: '3d',
   },
-  world: { bounds: 18, palette: { collect: '#f0c838', enemy: '#2a3a5a' } },
+  world: {
+    bounds: 18,
+    palette: { collect: '#f0c838', enemy: '#2a3a5a' },
+    mood: { fog: 0.55, light: 0.65, warm: 0.3, celestial: 'moon', mountains: 3, particles: 'motes' },
+  },
   stats: [{ id: 'power', name: '灵力', value: 0, max: 6 }],
   init: function (ctx) {
     // 实心岩石：可以挡路，也能跳上去
@@ -422,7 +459,8 @@ const CODE_RULES = `【硬性规则】
 5. 移动写法：perspective 为 'fp' 用 ctx.tankMove + ctx.stepBody(player, dt)；其余用 ctx.inputDir() 设置 player.vx/vz 再 ctx.stepBody(player, dt)。敌人用 ctx.moveToward / ctx.flee / ctx.wander。
 6. 单局 1~3 分钟可通关；失败条件要公平（敌人比玩家慢、伤害有间隔）。
 7. 完整实现计划里的每一条机制，不留 TODO / 占位 / 被注释掉的功能。HUD 文案与提示使用原作的角色名与术语。
-8. 出生点要可达：收集品/敌人不要生成在实心体里面。`;
+8. 出生点要可达：收集品/敌人不要生成在实心体里面。
+9. 美术必须落实计划的 art：world.palette 各色照抄 art 的 hex（缺的用内核默认，不要自造违和色）；world.mood 六字段照 art.mood 填（远山、浓雾、柔光、氛围粒子由视图自动渲染，不要自己画）。`;
 
 const CODE_SYSTEM = '你是资深游戏程序员，擅长用最少的代码写出手感扎实、规则完整的可玩原型。你只输出代码，不输出任何解释。';
 
