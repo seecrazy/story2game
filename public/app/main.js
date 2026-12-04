@@ -1,6 +1,7 @@
 // 入口：路由 + 首次运行播种示例
 import { renderHome } from './views/home.js';
 import { renderProject } from './views/project.js';
+import { renderJobs, renderJobDetail } from './views/jobs.js';
 import { settingsModal } from './views/settings.js';
 import { icon } from './icons.js';
 import { loadProjects, saveProjects } from './store.js';
@@ -46,6 +47,9 @@ async function boot() {
 function parseHash() {
   const m = location.hash.match(/^#\/p\/([^/]+)(?:\/(\d))?/);
   if (m) return { name: 'project', id: m[1], step: Number(m[2] || 1) };
+  const j = location.hash.match(/^#\/job\/([\w-]+)/);
+  if (j) return { name: 'job', id: j[1] };
+  if (/^#\/jobs/.test(location.hash)) return { name: 'jobs' };
   return { name: 'home' };
 }
 
@@ -55,6 +59,8 @@ function rerender() {
     location.hash = hash;
   };
   if (route.name === 'project') renderProject(route.id, route.step, { open, rerender });
+  else if (route.name === 'job') renderJobDetail(route.id, { open, rerender });
+  else if (route.name === 'jobs') renderJobs({ open });
   else renderHome({ open });
 }
 

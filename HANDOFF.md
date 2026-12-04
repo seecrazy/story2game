@@ -1,30 +1,38 @@
 # HANDOFF · 戏造 story2game
 
-> 面向接手者：当前状态、如何续做、未解决的问题。
+> 面向接手者：当前状态、如何续做、未解决的问题。更新时间：2026-12-05。
 
 ## 当前状态
 
-- 产品闭环已完整：原稿 → 解析 → 选型（可自定义）→ 设计案 → 可玩原型 → 导出（GDD.md / 独立 HTML）。
-- 测试 35/35 绿：`node --test "tests/*.test.mjs"`（无独立 Node 时先 `export PATH="$PWD/tools:$PATH"`）。
-- 本地服务：`node server.mjs` → http://127.0.0.1:4173（静态文件 no-store，改前端代码刷新即可）；Windows 下直接双击 `scripts\start.bat`（stop/status/restart 同目录，server-run.bat 为服务窗口本体）——**bat 是 GBK+CRLF 编码，勿用 UTF-8 工具直接编辑**，改完须 iconv 转码。
-- LLM 接入：右上角「设置」填 Base URL / 模型 / API Key，或环境变量 `S2G_BASE_URL` / `S2G_MODEL` / `S2G_API_KEY`；连接测试会展示上游真实响应体；生成过程可随时「取消本次生成」。
-- ABoost 闭环已完成：工程验证通过；对抗 QA 7 项（3 P1 + 4 P2）修复于 0e16cb0；taste-critic 首轮 4.0 → 修磨 a32f864 → 复审 4.5 放行，复审后追加修复 3 个 P2。评审截图存于 .review/（不入库）。
+- **四条需求已全部落地**（2026-12-04 用户提出）：
+  1. story2game 自己设计并开发游戏：技术栈注册表（Web 3D / Web 2D / Cocos Creator），**自动 = 模型自主选型**（规划提示词带本机可用技术栈能力表，模型选 `stack` 并给 `stackReason`，进度页与设计文档写明）；**指定 = 用户在开发面板选定**（本机不可用在花调用量之前就拦住）；本地检测（`server/env.mjs`，Cocos 经 Dashboard 配置 / 常见目录发现）；统一管线：解析 → 选型 → 设计案 → 规划 → 写码 → **无头测试**（不过关带报告修，≤3 轮）→ 打包。
+  2. 链接取稿：`/api/fetch` + 作业内自动抓取（正文 <200 字才抓）。已用真实网址验证：古诗文网（脚本跳转到新域名后能抓到）、ctext（人机验证页被正确识别为反爬）。**边界**：本机网络直连境外站（Steam / 维基 / Gutenberg）超时；百度百科 403 反爬——反爬与网络是现实约束，页面会给出人话原因并引导粘贴正文。
+  3. 参考游戏：名称（凭模型了解）或链接（抓简介）；注入解析 / 推荐 / 设计案 / 规划 / 写码全部提示词。
+  4. 后台执行 + 进度 + 输出目录：作业系统（并发 2、阶段灯、日志游标、取消、重启恢复为「已中断」）；输出目录可指定且有默认（`<项目>/games`，`.story2game/config.json` 持久化）。
+- 测试 **109/109 绿**：`node --test "tests/*.test.mjs"`（无独立 Node 时先 `export PATH="$PWD/tools:$PATH"`）。新增覆盖：技术栈选型落定、无头 harness、打包、抓取（脚本跳转/反爬/编码）、作业系统、**假上游端到端整条作业**、HTTP 路由。
+- **浏览器实机已验证**：Web 内核五种视角（tp/top-down/side/fp/iso）渲染与四方向实测（W/S/A/D/跳跃的世界坐标位移逐个对上）；任务列表 / 进度页（完成·失败·中断三态）/ 试玩弹窗（CSP iframe）；抓取与参考游戏的真实操作。Cocos 路线此前已真实构建 + 实玩通过（详见 PROGRESS）。
+- 本地服务：`node server.mjs` → http://127.0.0.1:4173；Windows 双击 `scripts\start.bat`（**bat 是 GBK+CRLF，勿用 UTF-8 工具直接编辑**）。
+- 密钥安全：API Key 只在浏览器 localStorage 与服务端内存；作业视图 / jobs.json 落盘 / 日志全部脱敏。
 
-## 下一步（按优先级）
+## 待办（按优先级）
 
-1. 用真实 Key 跑一遍四段管线的长文本（>3000 字原稿）表现，必要时调 prompt 与 max_tokens。
-2. 若要扩展玩法模板：建议在 script schema 上加 `mode` 字段扩展，勿另起引擎。
+1. **真 Key 端到端实跑一单**（本轮唯一没做的事）：内嵌浏览器里没有用户的 Key，不能代填。用户在自己的浏览器打开 127.0.0.1:4173 → 设置里填 Key → 任一工案第五步「开始后台开发」。预期：进度页出现「技术栈：…（模型选择：<理由>）」、无头测试逐项日志、产物落目录、试玩可玩。若真模型选型不合预期，调 `buildPlanPrompt` 的能力表措辞（`public/app/prompts.js`）。
+2. 真 Key 下长文本（>3000 字原稿）与 Cocos 栈的完整作业实跑。
+3. （可选）抓取器对更多真实站点的适配观测；境外站需代理的场景目前不支持（Node fetch 不读系统代理，需用户开 TUN 模式或后续加代理配置）。
+4. （可选）文字原型差异化机制模板（TD/生存/roguelike 等）。
 
 ## 未解决的问题
 
-- 本机无独立 Node.js：当前用 `tools/node`（ELECTRON_RUN_AS_NODE 借 ZCode 运行时）顶上；正式使用建议安装 Node ≥18 并删除 tools/。
-- `node --test tests/`（目录形式）在 Electron-Node 下不展开，故 npm test 用 glob 形式；换标准 Node 后可改回。
-- 上游 API 的浏览器侧直连从未启用（CORS 风险），一切经本地网关——若未来做纯静态部署需重新评估。
+- 本机无独立 Node.js：`tools/node`（ELECTRON_RUN_AS_NODE 借 ZCode 运行时）顶上；正式使用建议装 Node ≥18。
+- `node --test tests/`（目录形式）在 Electron-Node 下不展开，npm test 用 glob 形式；换标准 Node 后可改回。
+- 无头 harness 与真实浏览器的差异已尽量抹平（同一包裹、同一内核模拟），但「渲染正确性」仍只能浏览器验证——IAB 被遮挡时 rAF 停摆，走查需 timer.html 替身或前台窗口。
+- 作业无法跨进程续跑（密钥不在盘上）：重启后标「已中断」，由用户重新发起——这是刻意的安全取舍。
 
 ## 关键入口
 
-- 视觉令牌：`public/styles.css` 顶部 `:root`
-- 剧本校验：`public/app/engine/schema.js`；玩家状态机：`public/app/engine/player-core.js`
-- 提示词：`public/app/pipeline.js`（四段，全中文）
-- 网关：`server.mjs`（/api/chat、/api/probe 必读响应体）
-- 内置示例：`public/app/demo/demos.js`（结构 = LLM 产物同构，可作 prompt few-shot 素材）
+- 技术栈注册表与提示词：`public/app/prompts.js`（STACKS / buildPlanPrompt / KERNEL_API_DOC）
+- 选型落定与门禁：`server/stacks.mjs`（settleStack / forcedStack / fallbackStack）
+- 作业执行体：`server/agent.mjs`（runAgent）；作业系统：`server/jobs.mjs`
+- 无头测试：`server/game-test.mjs`（testGame）；打包：`server/package.mjs` + `cocos-scaffold.mjs`
+- 游戏内核：`public/app/kernel/`（kernel.js 纯模拟 / view-3d.js / view-2d.js / kernel.css）
+- 新增技术栈四步：`prompts.js` 登记 → `env.mjs` 检测 → `stacks.mjs` 适配 → `package.mjs` 打包

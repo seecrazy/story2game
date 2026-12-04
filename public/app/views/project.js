@@ -1,17 +1,16 @@
-// 工案工作区：五步流水线（原稿 → 解析 → 选型 → 设计案 → 原型）
+// 工案工作区：五步流水线（原稿 → 解析 → 选型 → 设计案 → 开发）
 import { el, esc, toast, Spinner, downloadBlob, safeFilename, confirmBox } from '../ui.js';
 import { icon } from '../icons.js';
 import {
-  getProject, upsertProject, maxStepOf, STEP_NAMES, SOURCE_TYPES, sourceTypeLabel, hasKey,
+  getProject, upsertProject, doneSteps, reachableSteps, STEP_NAMES, SOURCE_TYPES, sourceTypeLabel, hasKey,
 } from '../store.js';
 import { analyzeSource, recommendTypes, generateGdd, generateScript } from '../pipeline.js';
 import { LLMError } from '../llm.js';
 import { gddToMarkdown } from '../engine/gdd-export.js';
 import { buildStandaloneHtml } from '../engine/standalone-export.js';
 import { allEndings } from '../engine/player-core.js';
-import { buildGameConfig } from '../gamegen.js';
-import { buildGameHtml } from '../game-template.js';
 import { openPlayer, saveKeyOf, loadSave } from './player.js';
+import { renderDevelopPanel } from './develop.js';
 
 const CN_NUM = ['壹', '贰', '叁', '肆', '伍'];
 const busy = {}; // projectId -> { key, controller } 防重复提交 + 支持取消
@@ -25,7 +24,9 @@ export function renderProject(id, step, { open, rerender }) {
     return;
   }
   step = Math.min(Math.max(1, step | 0), 5);
-  const maxed = maxStepOf(p);
+  // 可达 ≠ 已完成：有原稿就能进第五步发起后台开发，但没做的步骤不打勾
+  const reach = reachableSteps(p);
+  const done = doneSteps(p);
 
   view.innerHTML = `
     <div class="proj-head">
@@ -39,9 +40,9 @@ export function renderProject(id, step, { open, rerender }) {
     <nav class="stepper" role="tablist">
       ${STEP_NAMES.map(
         (n, i) => `
-        <a class="step ${i + 1 === step ? 'current' : ''} ${i + 1 <= maxed ? 'reached' : ''}" href="#/p/${esc(id)}/${i + 1}" role="tab" aria-selected="${i + 1 === step}">
+        <a class="step ${i + 1 === step ? 'current' : ''} ${reach[i] ? 'reached' : ''}" href="#/p/${esc(id)}/${i + 1}" role="tab" aria-selected="${i + 1 === step}">
           <span class="num">${CN_NUM[i]}</span><span class="name">${n}</span>
-          ${i + 1 <= maxed && i + 1 > 1 ? `<span class="done">${icon('check', 11)}</span>` : ''}
+          ${done[i] && i > 0 ? `<span class="done">${icon('check', 11)}</span>` : ''}
         </a>`,
       ).join('')}
     </nav>
@@ -57,7 +58,7 @@ export function renderProject(id, step, { open, rerender }) {
     body.querySelector('#stage-cancel').onclick = () => busy[p.id]?.controller?.abort();
     return;
   }
-  const renderers = [renderSourceStep, renderAnalysisStep, renderGenreStep, renderGddStep, renderProtoStep];
+  const renderers = [renderSourceStep, renderAnalysisStep, renderGenreStep, renderGddStep, renderDevelopStep];
   renderers[step - 1](body, p, { open, rerender });
 }
 
@@ -103,7 +104,14 @@ function showError(err, retry) {
 
 // ---------- 第一步：原稿 ----------
 
+const refsHtml = (refs) => (refs.length
+  ? refs.map((r, i) => `<span class="tag ref-chip">${esc(r.name || r.url)}${r.url ? icon('link', 11) : ''}<button data-ref="${i}" title="移除" aria-label="移除参考">${icon('x', 11)}</button></span>`).join('')
+  : `<span class="dim-note">还没有参考。填游戏名（凭模型的了解）或介绍页 / 商店页链接（会把页面简介一并给模型）。</span>`);
+
+const isUrlLike = (v) => /^https?:\/\//i.test(v) || /^[\w-]+(\.[\w-]+)+([/?#]|$)/i.test(v);
+
 function renderSourceStep(body, p, { open, rerender }) {
+  const refs = Array.isArray(p.references) ? p.references : [];
   body.innerHTML = `
     <div class="form wide">
       <div class="form-row">
@@ -114,31 +122,51 @@ function renderSourceStep(body, p, { open, rerender }) {
           ).join('')}</select>
         </label>
       </div>
-      <label class="field"><span>原稿 <em id="src-count" class="count-hint"></em></span>
-        <textarea id="src-text" rows="14" placeholder="贴入小说原文、短剧剧本、电影梗概或动画分集内容……">${esc(p.source || '')}</textarea>
-      </label>
+      <div class="field"><span>原稿 <em id="src-count" class="count-hint"></em></span>
+        <div class="url-row">
+          <input id="src-url" value="${esc(p.sourceUrl || '')}" spellcheck="false" placeholder="或粘贴链接：小说章节页 / 剧集介绍 / 影视条目…">
+          <button class="btn ghost" id="btn-fetch">${icon('link', 15)} 从链接获取</button>
+        </div>
+        <textarea id="src-text" rows="12" placeholder="贴入小说原文、短剧剧本、电影梗概或动画分集内容……">${esc(p.source || '')}</textarea>
+        <small class="field-hint" id="src-fetch-note">${p.sourceMeta?.title
+          ? `已从链接获取「${esc(p.sourceMeta.title)}」约 ${esc(p.sourceMeta.chars)} 字，可以继续编辑`
+          : '从链接获取的是页面正文（取前 1.2 万字）。视频类链接通常只能拿到标题与简介，拿不到正片内容。'}</small>
+      </div>
+      <div class="field"><span>参考游戏 <em class="count-hint">可选：借鉴玩法手感与美术风格，不照搬角色</em></span>
+        <div class="url-row">
+          <input id="ref-input" maxlength="200" placeholder="游戏名称，或介绍页 / 商店页链接，例如：哈迪斯" autocomplete="off">
+          <button class="btn ghost" id="btn-ref-add">${icon('plus', 15)} 添加</button>
+        </div>
+        <div class="tags" id="ref-list">${refsHtml(refs)}</div>
+      </div>
     </div>
     ${hasKey() ? '' : `<div class="notice">${icon('lock', 15)}<div>尚未配置 API Key：可先从首页导入示例工案体验完整流程；配置后即可解析任意原稿。</div>
       <button class="btn ghost sm" id="go-settings">打开设置</button></div>`}
     <div class="step-actions">
       <span class="hint" id="src-saved"></span>
-      <button class="btn primary" id="btn-analyze" ${(!p.source || p.source.trim().length < 50) ? 'disabled' : ''}>
-        ${icon('sparkle', 15)} 解析原稿
-      </button>
+      <a class="btn ghost" id="btn-to-dev" href="#/p/${esc(p.id)}/5">直接后台开发 ${icon('arrowRight', 14)}</a>
+      <button class="btn primary" id="btn-analyze">${icon('sparkle', 15)} 解析原稿</button>
     </div>`;
 
   const title = body.querySelector('#src-title');
   const type = body.querySelector('#src-type');
   const text = body.querySelector('#src-text');
+  const urlInput = body.querySelector('#src-url');
   const count = body.querySelector('#src-count');
+  const note = body.querySelector('#src-fetch-note');
   const btn = body.querySelector('#btn-analyze');
+  const fetchBtn = body.querySelector('#btn-fetch');
+  const toDev = body.querySelector('#btn-to-dev');
   const savedHint = body.querySelector('#src-saved');
   let timer = null;
 
   const refreshCount = () => {
     const len = text.value.trim().length;
+    const hasLink = Boolean(urlInput.value.trim());
     count.textContent = len ? `${len} 字` : '';
-    btn.disabled = len < 50;
+    const ok = len >= 50 || hasLink;
+    btn.disabled = !ok;
+    toDev.classList.toggle('hidden', !ok && !(p.analysis && p.gdd));
   };
   refreshCount();
   const autoSave = () => {
@@ -147,22 +175,106 @@ function renderSourceStep(body, p, { open, rerender }) {
       p.title = title.value.trim() || p.title;
       p.sourceType = type.value;
       p.source = text.value;
+      p.sourceUrl = urlInput.value.trim();
       upsertProject(p);
       savedHint.textContent = '已自动保存';
       setTimeout(() => (savedHint.textContent = ''), 1500);
     }, 500);
   };
-  [title, type, text].forEach((input) => input.addEventListener('input', () => { refreshCount(); autoSave(); }));
+  [title, type, text, urlInput].forEach((input) => input.addEventListener('input', () => { refreshCount(); autoSave(); }));
 
   body.querySelector('#go-settings')?.addEventListener('click', () => {
     import('./settings.js').then(({ settingsModal }) => settingsModal(rerender));
   });
 
-  btn.onclick = () => {
+  /** 从链接抓正文：服务端抓取，拿到的文本填进原稿框（可继续编辑） */
+  const fetchSource = async () => {
+    const url = urlInput.value.trim();
+    if (!url) { toast('先粘贴一个链接', 'error'); throw new Error('no url'); }
+    fetchBtn.disabled = true;
+    try {
+      const res = await fetch('/api/fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `获取失败（HTTP ${res.status}）`);
+      p.source = data.text;
+      p.sourceUrl = data.url || url;
+      p.sourceMeta = { title: data.title, chars: data.chars, url: data.url || url };
+      if (!title.value.trim() && data.title) { p.title = data.title.slice(0, 40); title.value = p.title; }
+      text.value = data.text;
+      note.textContent = `已获取「${data.title || data.url}」约 ${data.chars} 字${data.truncated ? '（原文更长，已截取前 1.2 万字）' : ''}，可以继续编辑后再解析`;
+      upsertProject(p);
+      refreshCount();
+      toast('已获取正文');
+      return data;
+    } finally {
+      fetchBtn.disabled = false;
+    }
+  };
+  fetchBtn.onclick = () => fetchSource().catch((err) => err.message !== 'no url' && toast(String(err.message).slice(0, 90), 'error'));
+
+  // 参考游戏：链接就抓取页面标题与简介一起给模型；名称则凭模型的了解
+  const refInput = body.querySelector('#ref-input');
+  const refList = body.querySelector('#ref-list');
+  const addRefBtn = body.querySelector('#btn-ref-add');
+  const addRef = async () => {
+    const v = refInput.value.trim();
+    if (!v) return toast('先填游戏名称或链接', 'error');
+    addRefBtn.disabled = true;
+    try {
+      let ref;
+      if (isUrlLike(v)) {
+        const res = await fetch('/api/fetch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: v }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(`参考链接抓不到：${data?.error?.message || `HTTP ${res.status}`}`);
+        ref = { name: data.title || data.url, url: data.url, text: String(data.text).slice(0, 1500) };
+      } else {
+        ref = { name: v };
+      }
+      if (refs.some((r) => (r.name || r.url) === (ref.name || ref.url))) { refInput.value = ''; return toast('已经添加过了'); }
+      refs.push(ref);
+      p.references = refs;
+      upsertProject(p);
+      refInput.value = '';
+      refList.innerHTML = refsHtml(refs);
+      bindRefRemove();
+    } catch (err) {
+      toast(String(err.message).slice(0, 90), 'error');
+    } finally {
+      addRefBtn.disabled = false;
+    }
+  };
+  addRefBtn.onclick = addRef;
+  refInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addRef(); } });
+  const bindRefRemove = () => refList.querySelectorAll('[data-ref]').forEach((b) => {
+    b.onclick = () => {
+      refs.splice(Number(b.dataset.ref), 1);
+      p.references = refs;
+      upsertProject(p);
+      refList.innerHTML = refsHtml(refs);
+      bindRefRemove();
+    };
+  });
+  bindRefRemove();
+
+  btn.onclick = async () => {
     p.title = title.value.trim() || p.title;
     p.sourceType = type.value;
     p.source = text.value;
+    p.sourceUrl = urlInput.value.trim();
     upsertProject(p);
+    // 只有链接、正文太短：先抓取再解析
+    if (p.source.trim().length < 50 && p.sourceUrl) {
+      btn.disabled = true;
+      try { await fetchSource(); } catch (err) { btn.disabled = false; return; }
+    }
     runStage(
       p,
       'analyze',
@@ -432,7 +544,8 @@ function renderGddStep(body, p, { open, rerender }) {
     <div class="step-actions">
       <button class="btn ghost" id="btn-redo">${icon('refresh', 14)} 重新生成</button>
       <button class="btn ghost" id="btn-export">${icon('download', 14)} 导出设计案</button>
-      <button class="btn primary" id="btn-script">${icon('play', 15)} 生成可玩原型</button>
+      <button class="btn ghost" id="btn-script">${icon('feather', 15)} 生成文字原型剧本</button>
+      <a class="btn primary" href="#/p/${esc(p.id)}/5">前往开发 ${icon('arrowRight', 14)}</a>
     </div>`;
 
   body.querySelector('#btn-redo').onclick = () => gen();
@@ -489,14 +602,22 @@ function renderGddStep(body, p, { open, rerender }) {
   }
 }
 
-// ---------- 第五步：原型 ----------
+// ---------- 第五步：开发 ----------
 
-function renderProtoStep(body, p, { open, rerender }) {
+// 上半部分：后台开发可玩游戏（规划 → 写码 → 测试 → 输出目录）；下半部分：可选的文字原型（分支叙事剧本）
+function renderDevelopStep(body, p, { open, rerender }) {
+  body.innerHTML = `
+    <div id="dev-panel">${Spinner('读取本机环境…')}</div>
+    <section class="block proto-block">
+      <h3 class="block-title">文字原型 <span class="count">可选：分支叙事剧本，在浏览器里试玩剧情</span></h3>
+      <div id="proto-body"></div>
+    </section>`;
+  renderDevelopPanel(body.querySelector('#dev-panel'), p, { open, rerender });
+
+  const proto = body.querySelector('#proto-body');
   if (!p.script) {
-    body.innerHTML = emptyStep('尚未生成可玩剧本', p.gdd ? '把设计案编译成分支叙事剧本：属性、检定与多结局。'
-      : '先完成第四步「设计案」，再生成可玩剧本。',
-      p.gdd ? `<button class="btn primary" id="btn-gen">${icon('play', 15)} 生成可玩剧本</button>`
-        : `<a class="btn primary" href="#/p/${esc(p.id)}/4">去设计案</a>`);
+    proto.innerHTML = `<div class="proto-empty"><p>${p.gdd ? '把设计案编译成分支叙事剧本：属性、检定与多结局。' : '先完成第四步「设计案」，才能生成文字原型。'}</p>
+      ${p.gdd ? `<button class="btn ghost" id="btn-gen">${icon('play', 15)} 生成可玩剧本</button>` : `<a class="btn ghost" href="#/p/${esc(p.id)}/4">去设计案</a>`}</div>`;
     body.querySelector('#btn-gen')?.addEventListener('click', () => gen());
     return;
   }
@@ -505,7 +626,7 @@ function renderProtoStep(body, p, { open, rerender }) {
   const save = loadSave(p.id);
   const unlocked = new Set((save?.state?.unlockedEndings || []).map((e) => e.id));
 
-  body.innerHTML = `
+  proto.innerHTML = `
     <div class="proto">
       <div class="proto-main">
         <div class="proto-title">
@@ -520,13 +641,6 @@ function renderProtoStep(body, p, { open, rerender }) {
         <div class="step-actions center">
           ${save ? `<button class="btn ghost lg" id="btn-resume">${icon('play', 14)} 继续上次（${esc(save.state.unlockedEndings.length)} 结局）</button>` : ''}
           <button class="btn primary lg" id="btn-play">${icon('play', 15)} ${save ? '从头开一局' : '开始试玩'}</button>
-          <button class="btn primary lg" id="btn-game">${icon('compass', 15)} 生成 3D 游戏原型</button>
-        </div>
-        <p class="game-note">维度真实生效：${esc((p.genreProfile?.perspective || []).length ? '视角 → ' + ({ fp: '第一人称', tp: '第三人称', 'top-down': '俯视角', 'side-scroll': '横版卷轴', isometric: '等距视角' }[p.genreProfile.perspective[0]] || '第三人称') : '相机默认第三人称（可在选型里配视角）')}；${esc((p.genreProfile?.visual || []).length ? '画面 → ' + ({ pixel: '体素像素化', '2d': '正交扁平化', '2.5d': '2.5D 构图', '3d': '全 3D 透视' }[p.genreProfile.visual[0]] || '全 3D') : '默认全 3D')}；题材 → 世界色板与命名；剧本属性 → 游戏 HUD。机制为「移动/跳跃/射击/踩踏/收集」原型层，产出目录双击 index.html 即玩。</p>
-        <div class="game-out" id="game-out" hidden>
-          <span class="game-ok">${icon('check', 14)} 3D 原型已生成</span>
-          <a class="btn primary" id="btn-open-game" href="#" target="_blank" rel="noopener">${icon('play', 14)} 打开游戏</a>
-          <code class="game-dir" id="game-dir"></code>
         </div>
       </div>
       <aside class="proto-side">
@@ -545,43 +659,13 @@ function renderProtoStep(body, p, { open, rerender }) {
     </div>`;
 
   const play = (resume) => openPlayer(p, { resume, onClose: () => renderProject(p.id, 5, { open, rerender }) });
-  body.querySelector('#btn-play').onclick = () => play(false);
-  body.querySelector('#btn-resume')?.addEventListener('click', () => play(true));
-
-  // 生成 3D 可玩原型：工案维度 → 游戏参数 → 模板 HTML → 服务器写入 public/games/<id>/
-  body.querySelector('#btn-game').onclick = async () => {
-    const btn = body.querySelector('#btn-game');
-    btn.disabled = true;
-    btn.textContent = '正在生成 3D 原型…';
-    try {
-      const cfg = buildGameConfig(p);
-      const html = buildGameHtml(cfg);
-      const res = await fetch('/api/game/write', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: p.id, html }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error?.message || `写入失败（HTTP ${res.status}）`);
-      const out = body.querySelector('#game-out');
-      out.hidden = false;
-      out.querySelector('#btn-open-game').href = data.url;
-      out.querySelector('#game-dir').textContent = data.dir;
-      window.open(data.url, '_blank');
-    } catch (err) {
-      toast(String(err.message || err).slice(0, 80), 'error');
-      btn.disabled = false;
-      btn.innerHTML = `${icon('compass', 15)} 生成 3D 游戏原型`;
-      return;
-    }
-    btn.textContent = '重新生成 3D 原型';
-    btn.disabled = false;
-  };
-  body.querySelector('#btn-regen').onclick = async () => {
+  proto.querySelector('#btn-play').onclick = () => play(false);
+  proto.querySelector('#btn-resume')?.addEventListener('click', () => play(true));
+  proto.querySelector('#btn-regen').onclick = async () => {
     if (!(await confirmBox('重新生成会覆盖当前剧本与结局图鉴进度，确定？', { danger: true, confirmText: '重新生成' }))) return;
     gen();
   };
-  body.querySelector('#btn-export-html').onclick = () => {
+  proto.querySelector('#btn-export-html').onclick = () => {
     downloadBlob(`${safeFilename(s.title)}.html`, buildStandaloneHtml(s, { sourceTitle: p.title, genre: p.chosenType }), 'text/html');
     toast('独立 HTML 已导出，双击即可离线游玩');
   };

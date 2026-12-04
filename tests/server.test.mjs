@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { createApp } from '../server.mjs';
 
 function listen() {
@@ -155,41 +158,104 @@ test('/api/chat 透传 thinking 字段到上游（思考型模型三层修复）
   assert.deepEqual(captured.payload.thinking, { type: 'disabled' });
 }));
 
-test('/api/game/write 写入游戏目录并返回 URL 与绝对路径', withServer(async (base) => {
-  const { dirname } = await import('node:path');
-  const html = '<!DOCTYPE html><html><body>game</body></html>';
-  const res = await fetch(`${base}/api/game/write`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ projectId: 'qa-write-test', html }),
-  });
-  assert.equal(res.status, 200);
-  const data = await res.json();
-  assert.equal(data.url, '/games/qa-write-test/index.html');
-  // 产物可被静态服务取回
-  const served = await fetch(`${base}/games/qa-write-test/index.html`);
-  assert.equal(served.status, 200);
-  assert.match(await served.text(), /game/);
-  assert.ok(data.dir.endsWith('qa-write-test'));
-  // 清理
-  const { rm } = await import('node:fs/promises');
-  await rm(data.dir, { recursive: true, force: true });
-  assert.ok(!dirname(data.dir).includes('..'));
+/** 带临时状态目录的服务：设置类接口会落盘，不能污染真实的 .story2game/config.json */
+function withTempServer(fn) {
+  return async () => {
+    const stateDir = await mkdtemp(path.join(os.tmpdir(), 's2g-api-'));
+    const server = createApp({ stateDir });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const realFetch = globalThis.fetch;
+    try {
+      // 访问本地服务走真实 fetch；本地服务向外发起的请求交给用例指定的替身
+      await fn({ base, stateDir }, (outbound) => {
+        globalThis.fetch = (url, init) => (String(url).startsWith(base) ? realFetch(url, init) : outbound(url, init));
+        return () => (globalThis.fetch = realFetch);
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+      server.close();
+      await rm(stateDir, { recursive: true, force: true });
+    }
+  };
+}
+
+const postJson = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+test('GET /api/env 返回本机技术栈快照与默认输出目录', withTempServer(async ({ base }) => {
+  const data = await (await fetch(`${base}/api/env`)).json();
+  const ids = data.env.stacks.map((s) => s.id);
+  assert.deepEqual(ids, ['web-3d', 'web-2d', 'cocos-creator']);
+  for (const s of data.env.stacks) {
+    assert.equal(typeof s.available, 'boolean');
+    assert.ok(s.fit && s.detail && s.tech && s.perspectives.length, `${s.id} 快照不完整`);
+  }
+  assert.equal(data.env.stacks.find((s) => s.id === 'web-3d').available, true, '纯 Web 栈恒为可用');
+  assert.ok(path.isAbsolute(data.env.gamesDir));
+  assert.equal(data.settings.gamesDir, data.env.gamesDir);
+  assert.equal(data.settings.apiKey, undefined, '设置里不存密钥');
 }));
 
-test('/api/game/write 拒绝路径注入与非法内容', withServer(async (base) => {
-  const bad1 = await fetch(`${base}/api/game/write`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ projectId: '../evil', html: '<!DOCTYPE html><html></html>' }),
-  });
-  assert.equal(bad1.status, 400);
-  const bad2 = await fetch(`${base}/api/game/write`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ projectId: 'ok-id', html: '<html>没有 DOCTYPE</html>' }),
-  });
-  assert.equal(bad2.status, 400);
+test('POST /api/env/settings 保存默认输出目录并落盘；非法目录被拒', withTempServer(async ({ base, stateDir }) => {
+  const dir = path.join(os.tmpdir(), `s2g-out-${Date.now()}`);
+  try {
+    const res = await postJson(`${base}/api/env/settings`, { gamesDir: dir });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.settings.gamesDir, dir);
+    assert.equal(data.env.gamesDir, dir, '环境快照立即反映新目录');
+    assert.equal((await (await fetch(`${base}/api/env`)).json()).env.gamesDir, dir);
+    const raw = JSON.parse(await readFile(path.join(stateDir, 'config.json'), 'utf8'));
+    assert.deepEqual(raw, { gamesDir: dir, cocosPath: '' });
+    // 指定 Cocos 路径后可清空
+    assert.equal((await postJson(`${base}/api/env/settings`, { cocosPath: 'D:/cocos/CocosCreator.exe' })).status, 200);
+    assert.equal((await postJson(`${base}/api/env/settings`, { cocosPath: '' })).status, 200);
+    assert.equal(JSON.parse(await readFile(path.join(stateDir, 'config.json'), 'utf8')).cocosPath, '');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  const bad = await postJson(`${base}/api/env/settings`, { gamesDir: 'relative/x' });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error.message, /绝对路径/);
+}));
+
+test('POST /api/fetch：缺链接 / 内网链接 / 站点报错按 400 带回原因；公网网页返回抽好的正文', withTempServer(async ({ base }, outbound) => {
+  assert.equal((await postJson(`${base}/api/fetch`, {})).status, 400);
+  const local = await postJson(`${base}/api/fetch`, { url: 'http://127.0.0.1:4173/x' });
+  assert.equal(local.status, 400, '内网地址是用户侧错误，不该报 500');
+  assert.match((await local.json()).error.message, /内网/);
+  outbound(() => new Response('nope', { status: 404 }));
+  const gone = await postJson(`${base}/api/fetch`, { url: 'https://example.com/404' });
+  assert.equal(gone.status, 400);
+  assert.match((await gone.json()).error.message, /HTTP 404/);
+
+  outbound(() => new Response('<html><head><title>第一章 · 白虎岭</title></head><body><p>' + '山高路远，坑水深。'.repeat(10) + '</p></body></html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }));
+  const ok = await (await postJson(`${base}/api/fetch`, { url: 'https://example.com/ch1' })).json();
+  assert.equal(ok.ok, true);
+  assert.equal(ok.title, '第一章 · 白虎岭');
+  assert.equal(ok.url, 'https://example.com/ch1');
+  assert.equal(ok.chars, ok.text.length);
+  assert.ok(ok.chars > 20);
+  assert.equal(ok.truncated, false);
+  assert.equal(ok.charset, 'utf-8');
+}));
+
+test('GET /api/jobs 初始为空列表；对不存在的作业返回 404', withTempServer(async ({ base }) => {
+  const data = await (await fetch(`${base}/api/jobs`)).json();
+  assert.deepEqual(data.jobs, []);
+  assert.equal((await fetch(`${base}/api/jobs/nope`)).status, 404);
+  assert.equal((await fetch(`${base}/api/jobs/nope/cancel`, { method: 'POST' })).status, 404);
+  assert.equal((await fetch(`${base}/play/by-job/nope/index.html`)).status, 404);
+  assert.equal((await fetch(`${base}/api/games`)).status, 200);
+}));
+
+test('静态资源带禁缓存头；未知接口返回 404 或 405', withTempServer(async ({ base }) => {
+  const js = await fetch(`${base}/app/main.js`);
+  assert.equal(js.status, 200);
+  assert.equal(js.headers.get('cache-control'), 'no-store');
+  assert.match(js.headers.get('content-type'), /javascript/);
+  assert.equal((await fetch(`${base}/api/nope`)).status, 404);
+  assert.equal((await fetch(`${base}/api/env`, { method: 'POST', body: '{}' })).status, 405, '只支持 GET 的接口收到 POST 返回 405');
 }));
 
 test('/api/probe 上游报错时带回上游 message', withServer(async (base, mock) => {

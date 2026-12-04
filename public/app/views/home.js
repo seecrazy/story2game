@@ -2,7 +2,7 @@
 import { el, esc, confirmBox, toast, fmtTime } from '../ui.js';
 import { icon } from '../icons.js';
 import {
-  loadProjects, deleteProject, upsertProject, newId, maxStepOf,
+  loadProjects, deleteProject, upsertProject, newId, doneSteps, doneCountOf,
   STEP_NAMES, SOURCE_TYPES, sourceTypeLabel,
 } from '../store.js';
 import { DEMOS, importDemo } from '../demo/demos.js';
@@ -16,7 +16,7 @@ export function renderHome({ open }) {
       <div class="hero-mark">${icon('feather', 22)}</div>
       <div>
         <h1 class="hero-title">把一个好故事，改成一款好游戏</h1>
-        <p class="hero-sub">贴入小说、短剧、电影或动画的文本，戏造负责解析题材、推荐改编类型、产出设计案，并直接生成可玩的分支叙事原型。</p>
+        <p class="hero-sub">贴入文本或给出链接，戏造负责解析题材、推荐改编类型、产出设计案，并在后台把游戏开发出来：技术栈由它自主选择，也可以由你指定；产物输出到本机目录。</p>
         <div class="hero-actions">
           <button class="btn primary" id="btn-new">${icon('plus', 16)} 新建改编</button>
           <button class="btn ghost" id="btn-demo">${icon('sparkle', 16)} 导入示例工案</button>
@@ -56,7 +56,9 @@ export function renderHome({ open }) {
 function renderRows(projects) {
   return `<div class="rows">${projects
     .map((p, i) => {
-      const maxed = maxStepOf(p);
+      // 进度条只给真正有产物的步骤点亮；文案取「从头连续完成」的步数
+      const done = doneSteps(p);
+      const n = doneCountOf(p);
       return `
       <div class="row" data-open="${esc(p.id)}" role="link" tabindex="0">
         <div class="row-index">${String(i + 1).padStart(2, '0')}</div>
@@ -67,9 +69,9 @@ function renderRows(projects) {
             ${p.chosenType ? `<span class="genre">${esc(p.chosenType)}</span>` : ''}
           </div>
           <div class="row-meta">
-            <span class="steps" title="五步流水线：原稿 → 解析 → 选型 → 设计案 → 原型">${STEP_NAMES.map(
-              (n, si) => `<i class="${si + 1 <= maxed ? 'on' : ''}" title="${n}"></i>`,
-            ).join('')}<em>${maxed}/5 · ${STEP_NAMES[maxed - 1]}${maxed === 5 ? ' · 已就绪' : ''}</em></span>
+            <span class="steps" title="五步流水线：原稿 → 解析 → 选型 → 设计案 → 开发">${STEP_NAMES.map(
+              (name, si) => `<i class="${done[si] ? 'on' : ''}" title="${name}"></i>`,
+            ).join('')}<em>${n}/5 · ${STEP_NAMES[n - 1]}${n === 5 ? ' · 已就绪' : ''}</em></span>
             <span>更新于 ${fmtTime(p.updatedAt)}</span>
           </div>
         </div>

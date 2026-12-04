@@ -1,10 +1,18 @@
-// 戏造 story2game — 本地网关与静态服务器
-// 职责：静态文件服务 + 把浏览器对 LLM 的请求代理到用户配置的 OpenAI 兼容端点。
-// 零依赖，Node >= 18（使用内置 fetch / http）。
+// 戏造 story2game — 本地网关、静态服务与后台作业
+// 职责：静态文件服务 + LLM 代理（浏览器 → 本地 → 上游）+ 后台开发作业（智能体自己设计/开发/测试游戏）
+//       + 环境检测（技术栈可用性，含 Cocos Creator）+ 链接抓取 + 生成产物的试玩。
+// 零依赖，Node >= 18（内置 fetch / http / vm）。
 import http from 'node:http';
-import { readFile, stat, writeFile, mkdir, copyFile } from 'node:fs/promises';
+import { readFile, stat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { callUpstream, resolveLlm, probeLlm, redact } from './server/llm.mjs';
+import { fetchPage, FetchError } from './server/fetcher.mjs';
+import { createSettings, DEFAULT_STATE_DIR, DEFAULT_GAMES_DIR, validateOutputDir } from './server/settings.mjs';
+import { detectEnv, invalidateEnvCache } from './server/env.mjs';
+import { JobManager, JobError } from './server/jobs.mjs';
+import { runAgent, AgentError } from './server/agent.mjs';
+import { stackOf } from './public/app/prompts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -18,59 +26,24 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/plain; charset=utf-8',
+  '.bat': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.xml': 'application/xml; charset=utf-8',
 };
 
-// ---------- LLM 网关 ----------
-
-/** 规整上游地址：容忍带/不带尾斜杠、带或不带 /chat/completions 的粘贴习惯 */
-function endpointOf(baseUrl) {
-  let url = String(baseUrl || '').trim().replace(/\/+$/, '');
-  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-  if (!/\/chat\/completions$/.test(url)) url += '/chat/completions';
-  return url;
-}
-
-/**
- * 调用上游 chat completions。无论成败都读取并返回响应体，
- * 让前端能展示上游的真实错误信息（探活/排错必需，不允许只看状态码）。
- */
-async function callUpstream({ baseUrl, apiKey, model, messages, temperature, maxTokens, thinking }) {
-  const url = endpointOf(baseUrl);
-  const payload = {
-    model,
-    messages,
-    temperature: typeof temperature === 'number' ? temperature : 0.7,
-  };
-  if (Number.isFinite(maxTokens)) payload.max_tokens = maxTokens;
-  // 思考开关透传（智谱系原生支持 disabled；不支持的 OpenAI 兼容端点会忽略未知字段）
-  if (thinking) payload.thinking = thinking;
-
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    // 网络层失败：DNS / TLS / 拒绝连接等，归一化为统一结构
-    return { status: 0, body: { error: { message: `无法连接上游：${err.message}` } } };
-  }
-
-  const text = await res.text(); // 永远读响应体
-  let body;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    body = { error: { message: text.slice(0, 800) || `上游返回非 JSON（HTTP ${res.status}）` } };
-  }
-  return { status: res.status, body };
-}
+// ---------- 基础工具 ----------
 
 function readBody(req, limit = 8 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -80,7 +53,6 @@ function readBody(req, limit = 8 * 1024 * 1024) {
       size += c.length;
       if (size > limit) {
         // 超限：停止缓存并静默排空剩余数据，让 413 响应能完整送达
-        // （直接 destroy 会重置共享 socket，客户端只会看到连接中断）
         chunks.length = 0;
         req.removeAllListeners('data');
         req.on('data', () => {});
@@ -94,6 +66,16 @@ function readBody(req, limit = 8 * 1024 * 1024) {
   });
 }
 
+async function readJson(req) {
+  const raw = await readBody(req);
+  if (raw.tooLarge) throw Object.assign(new Error('请求体超过 8MB 上限；请缩短原稿后重试。'), { status: 413 });
+  try {
+    return JSON.parse(raw.text);
+  } catch {
+    throw Object.assign(new Error('请求体不是合法 JSON'), { status: 400 });
+  }
+}
+
 function sendJson(res, status, obj) {
   const buf = Buffer.from(JSON.stringify(obj));
   res.writeHead(status, {
@@ -104,146 +86,31 @@ function sendJson(res, status, obj) {
   res.end(buf);
 }
 
-/** /api/chat：浏览器 → 本地网关 → 上游。密钥只经内存转发，不落盘。 */
-async function handleChat(req, res) {
-  let input;
-  const raw = await readBody(req);
-  if (raw.tooLarge) {
-    return sendJson(res, 413, { error: { message: '请求体超过 8MB 上限；请缩短原稿后重试。' } });
-  }
-  try {
-    input = JSON.parse(raw.text);
-  } catch {
-    return sendJson(res, 400, { error: { message: '请求体不是合法 JSON' } });
-  }
-  const baseUrl = input.baseUrl || process.env.S2G_BASE_URL || 'https://open.bigmodel.cn/api/paas/v4';
-  const apiKey = input.apiKey || process.env.S2G_API_KEY || '';
-  const model = input.model || process.env.S2G_MODEL || 'glm-4.6';
-  if (!apiKey) {
-    return sendJson(res, 401, {
-      error: { message: '缺少 API Key：请在「设置」中填写，或以 S2G_API_KEY 环境变量启动服务。' },
-    });
-  }
-  if (!Array.isArray(input.messages) || !input.messages.length) {
-    return sendJson(res, 400, { error: { message: 'messages 不能为空' } });
-  }
-  const out = await callUpstream({ baseUrl, apiKey, model, messages: input.messages, temperature: input.temperature, maxTokens: input.maxTokens, thinking: input.thinking });
-  return sendJson(res, out.status === 0 ? 502 : out.status, { status: out.status, model, body: out.body });
-}
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
-/** /api/probe：连接测试。必须读取响应体并带回模型的实际回复片段。 */
-async function handleProbe(req, res) {
-  let input = {};
-  const raw = await readBody(req);
-  if (raw.tooLarge) {
-    return sendJson(res, 413, { error: { message: '请求体超过 8MB 上限。' } });
-  }
-  try {
-    input = JSON.parse(raw.text);
-  } catch {
-    /* 允许空体，走环境变量 */
-  }
-  const baseUrl = input.baseUrl || process.env.S2G_BASE_URL || 'https://open.bigmodel.cn/api/paas/v4';
-  const apiKey = input.apiKey || process.env.S2G_API_KEY || '';
-  const model = input.model || process.env.S2G_MODEL || 'glm-4.6';
-  if (!apiKey) {
-    return sendJson(res, 401, { error: { message: '缺少 API Key，无法探活。' } });
-  }
-  const out = await callUpstream({
-    baseUrl,
-    apiKey,
-    model,
-    messages: [{ role: 'user', content: '连接测试。请只回复八个字：戏造网关连接成功' }],
-    temperature: 0,
-    maxTokens: 256, // 思考型模型的思维链会先消耗预算，32 太小导致正文恒为空
-    thinking: { type: 'disabled' }, // 探活要快速回显正文，禁用思考（不支持的端点会忽略此字段）
-  });
-  // 思考型模型（如 glm-4.6 默认开思考）可能把预算全花在思维链上：
-  // 正文为空但通道已连通，回退展示思维链片段作为「模型确实应答」的证据。
-  const msg = out.body?.choices?.[0]?.message;
-  // content 为空串时也要回退到 reasoning_content（?? 只认 null/undefined），故用「取首个非空值」语义
-  const rawContent = [msg?.content, msg?.reasoning_content].find((v) => {
-    if (Array.isArray(v)) return v.length > 0;
-    return typeof v === 'string' && v.trim();
-  }) ?? '';
-  // 多模态分段 content：拼接各 text 段（QA-R1）
-  const flat = Array.isArray(rawContent)
-    ? rawContent.map((seg) => (typeof seg === 'string' ? seg : seg?.text ?? '')).join('')
-    : rawContent;
-  const reply = String(flat).trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, ''); // 先截断，再去掉可能被切成孤立高位的代理对（QA-R3/TASTE-03）
-  return sendJson(res, out.status === 0 ? 502 : out.status, {
-    status: out.status,
-    model,
-    reply,
-    endpoint: endpointOf(baseUrl),
-    body: out.body,
-  });
-}
-
-/** /api/game/write：把生成的游戏 HTML 写入 public/games/<projectId>/，并复制 three.min.js 供 file:// 直开。
- *  projectId 严格限制为安全字符，杜绝路径注入。 */
-async function handleGameWrite(req, res) {
-  const raw = await readBody(req);
-  if (raw.tooLarge) {
-    return sendJson(res, 413, { error: { message: '请求体超过 8MB 上限。' } });
-  }
-  let input;
-  try {
-    input = JSON.parse(raw.text);
-  } catch {
-    return sendJson(res, 400, { error: { message: '请求体不是合法 JSON' } });
-  }
-  const projectId = String(input.projectId || '');
-  const html = String(input.html || '');
-  if (!/^[A-Za-z0-9_-]{1,40}$/.test(projectId)) {
-    return sendJson(res, 400, { error: { message: 'projectId 只允许字母数字下划线连字符' } });
-  }
-  if (!html.startsWith('<!DOCTYPE html>') || html.length > 2 * 1024 * 1024) {
-    return sendJson(res, 400, { error: { message: '游戏内容不合法或超过 2MB' } });
-  }
-  const dir = path.join(PUBLIC_DIR, 'games', projectId);
-  await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, 'index.html'), html, 'utf8');
-  const vendor = path.join(PUBLIC_DIR, 'vendor', 'three.min.js');
-  const vendorDst = path.join(dir, 'three.min.js');
-  try {
-    await stat(vendorDst);
-  } catch {
-    await copyFile(vendor, vendorDst);
-  }
-  return sendJson(res, 200, {
-    ok: true,
-    url: `/games/${projectId}/index.html`,
-    dir,
-  });
-}
-
-// ---------- 静态服务 ----------
-
+/** 路径必须落在 root 之内（拼接后再比对，杜绝 ../ 与前缀混淆） */
 function safeJoin(root, urlPath) {
-  const decoded = decodeURIComponent(urlPath.split('?')[0]);
+  let decoded;
+  try {
+    decoded = decodeURIComponent(urlPath.split('?')[0]);
+  } catch {
+    return null;
+  }
   const target = path.normalize(path.join(root, decoded));
-  if (!target.startsWith(root)) return null;
-  return target;
+  return target === root || target.startsWith(root + path.sep) ? target : null;
 }
 
-async function serveStatic(req, res) {
-  let pathname = req.url === '/' ? '/index.html' : req.url;
-  const file = safeJoin(PUBLIC_DIR, pathname);
-  if (!file) {
-    res.writeHead(403);
-    return res.end('Forbidden');
-  }
+async function sendFile(res, file, extraHeaders = {}) {
   try {
     const st = await stat(file);
-    const finalPath = st.isDirectory() ? path.join(file, 'index.html') : file;
-    const buf = await readFile(finalPath);
-    const ext = path.extname(finalPath).toLowerCase();
+    if (!st.isFile()) throw new Error('not a file');
+    const buf = await readFile(file);
     res.writeHead(200, {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Content-Length': buf.length,
       // 开发期禁缓存，避免改了 JS 浏览器仍用旧版
       'Cache-Control': 'no-store',
+      ...extraHeaders,
     });
     res.end(buf);
   } catch {
@@ -252,25 +119,207 @@ async function serveStatic(req, res) {
   }
 }
 
-export function createApp() {
+const serveStatic = (res, pathname) => sendFile(res, safeJoin(PUBLIC_DIR, pathname) || path.join(PUBLIC_DIR, '__none__'));
+
+/** 应用自身的目录清单（不对外暴露任意路径浏览，只返回文件夹名） */
+async function listGames(gamesDir) {
+  let names;
+  try {
+    names = await readdir(gamesDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const d of names) {
+    if (!d.isDirectory() || d.name.startsWith('_') || d.name.startsWith('.')) continue;
+    const dir = path.join(gamesDir, d.name);
+    const entry = (await exists(path.join(dir, 'index.html'))) ? 'index.html'
+      : (await exists(path.join(dir, 'build', 'web-mobile', 'index.html'))) ? 'build/web-mobile/index.html' : '';
+    if (!entry) continue;
+    let info = {};
+    try { info = JSON.parse(await readFile(path.join(dir, 'build-report.json'), 'utf8')); } catch { /* 没有报告 */ }
+    out.push({ name: d.name, dir, entry, title: info.plan?.title || d.name, stack: info.stack || '', kind: info.kind || '', generatedAt: info.generatedAt || '', testPassed: Boolean(info.test?.pass) });
+  }
+  return out.sort((a, b) => (b.generatedAt || b.name).localeCompare(a.generatedAt || a.name)).slice(0, 100);
+}
+
+async function exists(p) {
+  try { await stat(p); return true; } catch { return false; }
+}
+
+// ---------- 应用 ----------
+
+/**
+ * @param {{ stateDir?: string, gamesDir?: string, publicDir?: string, concurrency?: number, run?: Function, env?: Function }} opts
+ *   测试时可注入临时目录与假的执行体
+ */
+export function createApp(opts = {}) {
+  const stateDir = opts.stateDir || DEFAULT_STATE_DIR;
+  const settings = createSettings({ stateDir });
+  if (opts.gamesDir) {
+    // 测试或命令行指定了输出目录：覆盖默认值
+    const origGet = settings.get.bind(settings);
+    settings.get = async () => ({ ...(await origGet()), gamesDir: opts.gamesDir });
+  }
+  const gamesDirOf = async () => (opts.gamesDir || (await settings.get()).gamesDir || DEFAULT_GAMES_DIR);
+  const envOf = async (spec) => detectEnv({ ...(await settings.get()), cocosPath: spec?.cocosPath || (await settings.get()).cocosPath });
+  const jobs = new JobManager({
+    stateDir,
+    concurrency: opts.concurrency ?? 2,
+    run: opts.run || ((job, io) => runAgent(job, io, { env: opts.env || envOf, settings })),
+  });
+
   return http.createServer(async (req, res) => {
     try {
-      if (req.method === 'POST' && req.url === '/api/chat') return await handleChat(req, res);
-      if (req.method === 'POST' && req.url === '/api/probe') return await handleProbe(req, res);
-      if (req.method === 'POST' && req.url === '/api/game/write') return await handleGameWrite(req, res);
-      if (req.method === 'GET' && req.url === '/api/health') return sendJson(res, 200, { ok: true, name: 'story2game', hasEnvKey: Boolean(process.env.S2G_API_KEY), envModel: process.env.S2G_MODEL || null, envBaseUrl: process.env.S2G_BASE_URL || null });
-      if (req.method === 'GET') return await serveStatic(req, res);
+      const url = new URL(req.url, 'http://localhost');
+      const p = url.pathname;
+      const method = req.method;
+
+      // ---- LLM 网关 ----
+      if (method === 'POST' && p === '/api/chat') return await handleChat(req, res);
+      if (method === 'POST' && p === '/api/probe') return await handleProbe(req, res);
+
+      // ---- 环境 / 设置 ----
+      if (method === 'GET' && p === '/api/health') {
+        return sendJson(res, 200, {
+          ok: true, name: 'story2game', hasEnvKey: Boolean(process.env.S2G_API_KEY), envModel: process.env.S2G_MODEL || null, envBaseUrl: process.env.S2G_BASE_URL || null,
+          jobs: { running: jobs.running, queued: jobs.queue.length },
+        });
+      }
+      if (method === 'GET' && p === '/api/env') {
+        return sendJson(res, 200, { env: await envOf({}), settings: await settings.get() });
+      }
+      if (method === 'POST' && p === '/api/env/settings') {
+        const body = await readJson(req);
+        const next = await settings.update({ gamesDir: body.gamesDir, cocosPath: body.cocosPath });
+        invalidateEnvCache();
+        return sendJson(res, 200, { ok: true, settings: next, env: await envOf({}) });
+      }
+
+      // ---- 链接抓取 ----
+      if (method === 'POST' && p === '/api/fetch') {
+        const body = await readJson(req);
+        if (!body.url) throw fail('请提供链接');
+        // 链接不合法 / 内网地址 / 站点 404 / 没有正文：都是用户侧问题，按 400 带回原因
+        const page = await fetchPage(String(body.url)).catch((err) => {
+          throw err instanceof FetchError ? fail(err.message, 400) : err;
+        });
+        return sendJson(res, 200, { ok: true, url: page.url, title: page.title, text: page.text, metaText: page.metaText, chars: page.text.length, truncated: page.truncated, charset: page.charset });
+      }
+
+      // ---- 后台开发作业 ----
+      if (p === '/api/jobs' && method === 'GET') return sendJson(res, 200, { jobs: jobs.list() });
+      if (p === '/api/jobs' && method === 'POST') {
+        await jobs.ready;
+        const body = await readJson(req);
+        const project = body.project;
+        if (!project || typeof project !== 'object' || typeof project.title !== 'string' || !project.title.trim()) throw fail('工案缺少标题');
+        const hasSource = Boolean(String(project.source || '').trim() || project.sourceUrl);
+        if (!hasSource && !(project.analysis && project.gdd)) throw fail('没有原稿：请先粘贴正文或提供链接');
+        if (body.stack && body.stack !== 'auto') {
+          const st = stackOf(body.stack);
+          if (!st) throw fail(`未知技术栈：${body.stack}`);
+        }
+        const llm = resolveLlm(body.llm || {});
+        if (!llm.apiKey) throw fail('缺少 API Key：请在「设置」里填写后再发起开发', 401);
+        let gamesDir;
+        if (body.gamesDir) {
+          const err = await validateOutputDir(body.gamesDir, stateDir);
+          if (err) throw fail(err);
+          gamesDir = path.resolve(String(body.gamesDir).trim());
+        }
+        const job = jobs.create({
+          projectId: String(body.projectId || project.id || ''),
+          title: project.title.trim(),
+          stack: body.stack || 'auto',
+          cocosPath: body.cocosPath || '',
+          gamesDir,
+          llm,
+          project: { ...project, source: String(project.source || '').slice(0, 400000) },
+        });
+        return sendJson(res, 200, { job });
+      }
+      const jobMatch = /^\/api\/jobs\/([\w-]+)(\/cancel)?$/.exec(p);
+      if (jobMatch && method === 'GET') {
+        await jobs.ready;
+        const job = jobs.get(jobMatch[1]);
+        if (!job) throw fail('作业不存在', 404);
+        const from = Number(url.searchParams.get('log') || 0);
+        return sendJson(res, 200, { job: jobs.view(job, { logFrom: Number.isInteger(from) ? from : 0 }), now: Date.now() });
+      }
+      if (jobMatch && jobMatch[2] && method === 'POST') {
+        await jobs.ready;
+        return sendJson(res, 200, { job: jobs.cancel(jobMatch[1]) });
+      }
+
+      // ---- 产物目录 ----
+      if (method === 'GET' && p === '/api/games') return sendJson(res, 200, { gamesDir: await gamesDirOf(), games: await listGames(await gamesDirOf()) });
+
+      // ---- 试玩：作业产物 / 目录里的历史产物 ----
+      const playJob = /^\/play\/by-job\/([\w-]+)\/(.*)$/.exec(p);
+      if (playJob && method === 'GET') {
+        const job = jobs.get(playJob[1]);
+        if (!job || !job.outDir) throw fail('该作业还没有产物', 404);
+        return sendFile(res, safeJoin(job.outDir, playJob[2]) || path.join(job.outDir, '__none__'), playHeaders(req));
+      }
+      const playDir = /^\/play\/game\/([^/]+)\/(.*)$/.exec(p);
+      if (playDir && method === 'GET') {
+        const root = await gamesDirOf();
+        return sendFile(res, safeJoin(root, decodeURIComponent(playDir[1]) + '/' + playDir[2]) || path.join(root, '__none__'), playHeaders(req));
+      }
+
+      if (method === 'GET') return serveStatic(res, p === '/' ? '/index.html' : p);
       res.writeHead(405);
       res.end('Method Not Allowed');
     } catch (err) {
-      sendJson(res, 500, { error: { message: `网关内部错误：${err.message}` } });
+      sendJson(res, err.status || 500, { error: { message: err.status ? err.message : `网关内部错误：${err.message}` } });
     }
   });
+
+  /**
+   * 试玩页面的安全响应头。
+   * 生成的游戏与主应用同源，而 API Key 存在该源的 localStorage 里；CSP 的 sandbox 让游戏页运行在不透明源下，
+   * 读不到主应用的存储，也发不出表单。内核版游戏是纯静态的，连网络也一并禁掉；
+   * Cocos 构建产物需要用 fetch 取自己的资源包，所以放行对本站源的请求。
+   */
+  function playHeaders(req) {
+    const origin = `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}`;
+    const common = 'base-uri \'none\'; form-action \'none\'; frame-ancestors \'self\'';
+    return {
+      'Content-Security-Policy': `sandbox allow-scripts allow-pointer-lock; default-src 'none'; script-src ${origin} 'unsafe-inline' 'unsafe-eval' blob:; style-src ${origin} 'unsafe-inline'; img-src ${origin} data: blob:; font-src ${origin} data:; connect-src ${origin}; media-src ${origin}; worker-src blob:; ${common}`,
+      'Access-Control-Allow-Origin': '*',
+      'X-Content-Type-Options': 'nosniff',
+    };
+  }
+}
+
+/** /api/chat：浏览器 → 本地网关 → 上游。密钥只经内存转发，不落盘。 */
+async function handleChat(req, res) {
+  const input = await readJson(req);
+  const { baseUrl, apiKey, model } = resolveLlm(input);
+  if (!apiKey) {
+    return sendJson(res, 401, { error: { message: '缺少 API Key：请在「设置」中填写，或以 S2G_API_KEY 环境变量启动服务。' } });
+  }
+  if (!Array.isArray(input.messages) || !input.messages.length) throw fail('messages 不能为空');
+  const out = await callUpstream({ baseUrl, apiKey, model, messages: input.messages, temperature: input.temperature, maxTokens: input.maxTokens, thinking: input.thinking });
+  return sendJson(res, out.status === 0 ? 502 : out.status, { status: out.status, model, body: out.body });
+}
+
+/** /api/probe：连接测试。必须读取响应体并带回模型的实际回复片段。 */
+async function handleProbe(req, res) {
+  let input = {};
+  try { input = await readJson(req); } catch { /* 允许空体，走环境变量 */ }
+  const { baseUrl, apiKey, model } = resolveLlm(input);
+  if (!apiKey) throw fail('缺少 API Key，无法探活。', 401);
+  const out = await probeLlm({ baseUrl, apiKey, model });
+  return sendJson(res, out.status === 0 ? 502 : out.status, out);
 }
 
 // 直接运行时才监听；被测试 import 时不占端口
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  createApp().listen(PORT, () => {
+  createApp().listen(PORT, '127.0.0.1', () => {
     console.log(`[戏造] 已就绪 → http://127.0.0.1:${PORT}`);
   });
 }
+
+export { redact, FetchError, JobError, AgentError, MIME };
