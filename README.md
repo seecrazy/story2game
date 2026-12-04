@@ -17,7 +17,7 @@
 - **多维度选型配置器**：智能推荐、快速配置、高级配置（核心玩法 9 经典+13 复合，叠加画面/视角/美术风格/题材等 11 维）。
 - **LLM 网关**：本地 Node 网关代理任意 OpenAI 兼容端点（默认智谱 BigModel），连接测试读取并展示上游**真实响应体**；思考型模型三层兼容。
 - **内置两部完整示例**：《三打白骨精》《替补新娘》，无 API Key 也能走通流程、直接试玩。
-- **零依赖**：无 npm 依赖、无构建步骤；109 个 node --test 用例覆盖（选型落定 / 无头 harness / 打包 / 抓取 / 作业 / 端到端假上游 / 网关路由）。
+- **零依赖**：无 npm 依赖、无构建步骤；116 个 node --test 用例覆盖（选型落定 / 无头 harness / 打包 / 抓取 / 作业 / 端到端假上游 / 网关路由）。
 
 ## 环境要求
 
@@ -37,6 +37,7 @@
 | `scripts\stop.bat` | 停止服务（先关服务窗口，再兜底按端口清进程） |
 | `scripts\status.bat` | 查看运行状态与网关健康检查（`/api/health`） |
 | `scripts\restart.bat` | 重启 |
+| `scripts\test.bat` | 跑全部测试（与 `npm test` 同一文件集） |
 
 默认端口 4173，可用环境变量 `PORT` 覆盖；`start.bat` 支持 `nopause` / `nobrowser` 参数（其余脚本调用时使用，手动无需关心）。
 
@@ -44,7 +45,7 @@
 
 ```bash
 npm run dev        # 或 node server.mjs，默认 http://127.0.0.1:4173
-npm test           # node --test，109 个用例
+npm test           # node --test，116 个用例
 ```
 
 本机没有独立 Node.js 时（Git Bash）：
