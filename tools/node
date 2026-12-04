@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# 本机未安装独立 Node.js 时，借用 ZCode (Electron) 的 Node 运行时
+ELECTRON_RUN_AS_NODE=1 exec "/d/Program Files/ZCode/ZCode.exe" "$@"

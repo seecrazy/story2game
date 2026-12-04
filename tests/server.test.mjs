@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../server.mjs';
+
+function listen() {
+  return new Promise((resolve) => {
+    const server = createApp();
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+/** 只拦截发往上游 /chat/completions 的请求；本地服务器访问走真实 fetch */
+function withServer(fn) {
+  return async () => {
+    const server = await listen();
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const realFetch = globalThis.fetch;
+    try {
+      await fn(base, (mockFn) => {
+        globalThis.fetch = (url, init) =>
+          String(url).includes('/chat/completions') ? mockFn(url, init) : realFetch(url, init);
+        return () => (globalThis.fetch = realFetch);
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+      server.close();
+    }
+  };
+}
+
+test('GET /api/health', withServer(async (base) => {
+  const res = await fetch(`${base}/api/health`);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).ok, true);
+}));
+
+test('GET / 返回 index.html', withServer(async (base) => {
+  const res = await fetch(`${base}/`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/html/);
+  assert.match(await res.text(), /戏造/);
+}));
+
+test('路径穿越被拒绝', withServer(async (base) => {
+  const res = await fetch(`${base}/..%2f..%2fserver.mjs`);
+  assert.ok([403, 404].includes(res.status));
+}));
+
+test('/api/chat 代理转发鉴权与报文，并回传上游响应体', withServer(async (base, mock) => {
+  let captured;
+  mock((url, init) => {
+    captured = { url, init };
+    return new Response(JSON.stringify({ choices: [{ message: { content: '你好' } }] }), { status: 200 });
+  });
+  const res = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      baseUrl: 'https://open.bigmodel.cn/api/paas/v4/',
+      apiKey: 'sk-test',
+      model: 'glm-4.6',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.body.choices[0].message.content, '你好');
+  assert.equal(data.model, 'glm-4.6');
+  // 上游收到规范化端点 + Bearer 头
+  assert.equal(captured.url, 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
+  assert.equal(captured.init.headers.Authorization, 'Bearer sk-test');
+  const payload = JSON.parse(captured.init.body);
+  assert.deepEqual(payload.messages, [{ role: 'user', content: 'hi' }]);
+}));
+
+test('/api/chat 上游 401 时把上游响应体原样带回（读响应体，不只看状态码）', withServer(async (base, mock) => {
+  mock(() => new Response(JSON.stringify({ error: { code: '1002', message: 'API Key 无效' } }), { status: 401 }));
+  const res = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-bad', messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(res.status, 401);
+  const data = await res.json();
+  assert.equal(data.body.error.message, 'API Key 无效');
+}));
+
+test('/api/chat 网络层失败归一化为可读错误', withServer(async (base, mock) => {
+  mock(() => { throw new Error('getaddrinfo ENOTFOUND broken.host'); });
+  const res = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ baseUrl: 'https://broken.host', apiKey: 'sk-x', messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(res.status, 502);
+  const data = await res.json();
+  assert.match(data.body.error.message, /无法连接上游/);
+}));
+
+test('/api/chat 缺 Key 且无环境变量时给出指引', withServer(async (base) => {
+  const res = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(res.status, 401);
+  const data = await res.json();
+  assert.match(data.error.message, /API Key/);
+}));
+
+test('/api/probe 读取响应体并返回模型实际回复', withServer(async (base, mock) => {
+  mock(() => new Response(JSON.stringify({ choices: [{ message: { content: '  戏造网关连接成功  ' } }] }), { status: 200 }));
+  const res = await fetch(`${base}/api/probe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-ok', model: 'glm-4.6', baseUrl: 'https://open.bigmodel.cn/api/paas/v4' }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.reply, '戏造网关连接成功');
+  assert.equal(data.endpoint, 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
+  // 响应体完整带回，前端可展示细节
+  assert.ok(data.body.choices);
+}));
+
+test('/api/probe 上游报错时带回上游 message', withServer(async (base, mock) => {
+  mock(() => new Response(JSON.stringify({ error: { message: '模型不存在: foo-1' } }), { status: 400 }));
+  const res = await fetch(`${base}/api/probe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-ok', model: 'foo-1' }),
+  });
+  assert.equal(res.status, 400);
+  const data = await res.json();
+  assert.equal(data.body.error.message, '模型不存在: foo-1');
+  assert.equal(data.reply, '');
+}));
