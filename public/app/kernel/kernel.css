@@ -5,8 +5,9 @@
    ============================================================ */
 
 .s2g-root {
-  /* 主题变量：由 boot() 从游戏色板注入（accent 强调 / title 大标题），未注入时用墨色默认 */
+  /* 主题变量：由 boot() 从游戏色板注入（accent 强调 / bar 属性条 / title 大标题），未注入时用墨色默认 */
   --s2g-accent: #b3402a;
+  --s2g-bar: #b3402a;
   --s2g-title: #f5efe2;
   position: fixed; inset: 0; overflow: hidden;
   background: #101216;
@@ -19,7 +20,9 @@
 .s2g-view { position: absolute; inset: 0; }
 .s2g-view canvas { display: block; width: 100% !important; height: 100% !important; }
 
-.s2g-hud { position: absolute; inset: 0; pointer-events: none; }
+.s2g-hud { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.25s ease; }
+/* 开始/结算画面在前时，HUD 退到背景（kernel boot 加减 s2g-overlay-on） */
+.s2g-root.s2g-overlay-on .s2g-hud { opacity: 0.28; }
 
 /* 属性条（左上） */
 .s2g-stats { position: absolute; left: 22px; top: 18px; display: flex; flex-direction: column; gap: 7px; min-width: 200px; }
@@ -31,7 +34,7 @@
 }
 .s2g-stat-n { font-size: 12.5px; letter-spacing: 0.14em; color: #d9d1c0; white-space: nowrap; }
 .s2g-stat-bar { display: block; height: 3px; min-width: 72px; background: rgba(245, 239, 226, 0.18); }
-.s2g-stat-bar i { display: block; height: 100%; background: var(--s2g-accent); transition: width 0.25s ease; }
+.s2g-stat-bar i { display: block; height: 100%; background: var(--s2g-bar); transition: width 0.25s ease; }
 .s2g-stat-v { font-size: 12.5px; color: #f5efe2; min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* 目标与计时（右上） */
@@ -52,7 +55,7 @@
 .s2g-hp[hidden] { display: none; }
 .s2g-hp-l { font-size: 11px; letter-spacing: 0.22em; color: #d9d1c0; }
 .s2g-hp-t { width: 220px; max-width: 46vw; height: 6px; background: rgba(245, 239, 226, 0.18); }
-.s2g-hp-b { height: 100%; width: 100%; background: var(--s2g-accent); transition: width 0.15s ease; }
+.s2g-hp-b { height: 100%; width: 100%; background: var(--s2g-bar); transition: width 0.15s ease; }
 
 /* 浮现提示与操作提示 */
 .s2g-msg {

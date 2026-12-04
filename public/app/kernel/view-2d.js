@@ -94,8 +94,10 @@
       }
     }
     function drawMountains() {
+      if (!ridges.length) return;
       var horizon = mix(P.fog, P.sky, 0.3);
-      var ink = mix(shade(P.sky, 0.55), P.fog, 0.25);
+      // 墨色吃 warm：暖场景淡而轻，冷场景重而沉（与 view-3d 同公式）
+      var ink = mix(shade(P.sky, 0.5 + 0.15 * (1 - M.warm)), P.fog, 0.2 + 0.08 * (1 - M.warm));
       var baseY = groundY() + 4;
       for (var i = 0; i < ridges.length; i++) {
         var L = ridges[i];
@@ -113,7 +115,7 @@
         g.closePath();
         g.fill();
       }
-      // 山脚雾带：把山根晕回雾色
+      // 山脚雾带：把山根晕回雾色（无远山则不画——室内/平原不该凭空多一条地平线雾）
       var mist = g.createLinearGradient(0, baseY - canvas.height * 0.1, 0, baseY);
       mist.addColorStop(0, 'rgba(0,0,0,0)');
       mist.addColorStop(1, P.fog);
@@ -169,15 +171,25 @@
           g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
         }
         drawMountains();
-        g.fillStyle = P.ground;
+        // 地面向天色收两成、与背景的交界叠一条向上渐隐的雾——不再硬切
+        var groundTint = mix(P.ground, P.sky, 0.18);
+        g.fillStyle = groundTint;
         g.fillRect(0, groundY(), canvas.width, canvas.height - groundY() + 2);
         g.fillStyle = darker(P.ground);   // 表层土：一条略深的边，勾出地平线
         g.fillRect(0, groundY(), canvas.width, 7);
-        g.strokeStyle = P.grid; g.lineWidth = 1;
+        var soften = g.createLinearGradient(0, groundY() - 12, 0, groundY());
+        soften.addColorStop(0, 'rgba(0,0,0,0)');
+        soften.addColorStop(1, P.fog);
+        g.fillStyle = soften;
+        g.fillRect(0, groundY() - 12, canvas.width, 12);
+        // 地层竖纹：向雾色混一成半透明 + 逐根错位抖动，读作植被缝隙而不是栅栏
+        g.strokeStyle = mix(P.grid, P.fog, 0.3); g.lineWidth = 1; g.globalAlpha = 0.5;
         for (var x = -world.bounds; x <= world.bounds; x += 2) {
-          var px = Math.round(sx(s, x)) + 0.5;
+          var jx2 = ((x * 2654435761) % 5 + 5) % 5 - 2;   // 确定性抖动（±2px）
+          var px = Math.round(sx(s, x)) + 0.5 + jx2;
           g.beginPath(); g.moveTo(px, groundY()); g.lineTo(px, canvas.height); g.stroke();
         }
+        g.globalAlpha = 1;
         // 边界墙：自下而上的雾色渐隐柱——标记不可通行，但不做生硬的实线
         function wallColumn(px0) {
           var wg = g.createLinearGradient(0, canvas.height * 0.25, 0, canvas.height);
@@ -225,7 +237,8 @@
     }
 
     function drawEntity(s, e) {
-      var color = e.color;
+      // 实体色吃一点雾（与 3D 材质同思路）：非发光体不再「默认原色」直出
+      var color = e.emissive ? e.color : mix(e.color, P.fog, 0.08);
       var solid = e.solid;
       if (side) {
         var x = sx(s, e.x), bottom = sySide(s, e.y);

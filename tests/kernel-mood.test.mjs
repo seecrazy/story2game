@@ -57,3 +57,34 @@ test('mood 是普通配置对象：数值字段非法（字符串/NaN）回落�
   assert.equal(m.light, 0.7);
   assert.equal(m.mountains, 2);
 });
+
+test('mood 两层同口径：prompts.coerceMood 与内核 normalizeMood 对同一输入给出同一输出', async () => {
+  // prompts.js 是 ES Module，动态导入；coerceMood 未导出，经 coercePlan 的 art.mood 间接取
+  const { coercePlan } = await import(url.pathToFileURL(path.join(here, '..', 'public', 'app', 'prompts.js')).href);
+  const cases = [
+    { fog: '0.8', light: 0.6, warm: '0.25', celestial: 'moon', mountains: '3', particles: 'snow' },
+    { fog: 2, light: -1, warm: 0.5, celestial: 'none', mountains: 9, particles: 'embers' },
+    {},
+  ];
+  for (const mood of cases) {
+    const fromPlan = coercePlan({ title: 't', goal: 'g', controls: ['a'], mechanics: ['a', 'b'], win: 'w', lose: 'l', art: { mood } }).art.mood;
+    const fromKernel = S2G.createSim({ ...Game, world: { mood } }).state.world.mood;
+    assert.deepEqual({ ...fromKernel }, fromPlan, `口径漂移：${JSON.stringify(mood)}`);
+  }
+});
+
+test('palette 校验：非法色值回落默认，合法自定义色键保留（视图层 .slice 不再被坏值炸）', () => {
+  const sim = S2G.createSim({
+    ...Game,
+    world: { palette: { sky: 12345, ground: 'green', player: '#E8C86A', shrine: '#F0C838' } },
+  });
+  const P = sim.state.palette;
+  assert.equal(P.sky, '#87a6c4', '数值型 sky 回落默认');
+  assert.equal(P.ground, '#7a9b5e', '色名型 ground 回落默认');
+  assert.equal(P.player, '#E8C86A', '合法色保留（大小写不敏感语义，原样保真）');
+  assert.equal(P.shrine, '#F0C838', '自定义色键（如 shrine/monk）合法则保留');
+  assert.equal(P.fog, '#a8bcd0', '未提供的标准键补默认');
+  // 模拟能照常推进（坏值不再让视图层抛错卡死在错误页）
+  for (let i = 0; i < 10; i++) sim.step(1 / 60);
+  assert.equal(sim.state.frame, 10);
+});

@@ -113,10 +113,10 @@
         g.fillStyle = M.celestial === 'sun' ? '#ffedc2' : '#f4f1e4';
         g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
       }
-      // 远山：由远及近，颜色从地平线色渐次加深（大气透视）
+      // 远山：由远及近，颜色从地平线色渐次加深（大气透视）；墨色吃 warm——暖场景淡而轻，冷场景重而沉
       var n = M.mountains | 0;
       if (n > 0) {
-        var ink = mix(shade(P.sky, 0.55), P.fog, 0.25);   // 最近层的墨色：天色压暗，略带雾
+        var ink = mix(shade(P.sky, 0.5 + 0.15 * (1 - M.warm)), P.fog, 0.2 + 0.08 * (1 - M.warm));
         var seedBase2 = 0;
         for (var c = 0; c < 6; c++) seedBase2 += rgbOf(P.sky)[c % 3] * (c + 1) + rgbOf(P.fog)[(c + 1) % 3];
         for (var i = 0; i < n; i++) {
@@ -150,10 +150,14 @@
     drawBoard();
 
     // ---------- 雾：浓度由 mood.fog 决定（水墨云雾调高，近景清晰） ----------
+    // 近/远锚点以「相机到玩家的基距 D」为基准：俯视/等距/横版的相机离玩家 20~28 单位，
+    // 若沿用第三人称的锚点，高雾值会把整个可玩区域蒙灰（玩家自己都泡在雾里）。
+    var CAM_DIST = { fp: 0, tp: 9, 'top-down': 28, iso: 26, side: 19.5 };
+    var camBase = CAM_DIST[persp] != null ? CAM_DIST[persp] : CAM_DIST.tp;
     scene.fog = new THREE.Fog(P.fog, 1, 2);
     function applyFog() {
-      scene.fog.near = 30 - 24 * M.fog;
-      scene.fog.far = 130 - 88 * M.fog;
+      scene.fog.near = camBase + 12 - 9 * M.fog;
+      scene.fog.far = camBase + 110 - 80 * M.fog;
     }
     applyFog();
 
@@ -293,18 +297,27 @@
       return geoCache[key];
     }
     function materialFor(e) {
-      var key = e.color + (e.emissive ? '|e' : '');
+      // 材质吃一点雾色（发光体也收敛两成饱和）：实体与场景同一大气里，不再「默认材质」直出。
+      // 缓存键带上 P.fog——运行时改雾色会换一套材质，旧材质在 themeKey 变化时统一释放。
+      var key = e.color + (e.emissive ? '|e' : '') + '|' + P.fog;
       if (!matCache[key]) {
-        matCache[key] = new THREE.MeshLambertMaterial({ color: e.color, emissive: e.emissive ? e.color : 0x000000, emissiveIntensity: 0.5 });
+        var tinted = mix(e.color, P.fog, e.emissive ? 0.12 : 0.1);
+        matCache[key] = new THREE.MeshLambertMaterial({ color: tinted, emissive: e.emissive ? tinted : 0x000000, emissiveIntensity: 0.5 });
       }
       return matCache[key];
     }
-    function keyOf(e) { return e.shape + '|' + e.w.toFixed(2) + '|' + e.h.toFixed(2) + '|' + e.d.toFixed(2) + '|' + e.r.toFixed(2) + '|' + e.color + '|' + e.emissive; }
+    function disposeMatCache() {
+      for (var k in matCache) matCache[k].dispose();
+      matCache = {};
+    }
+    function keyOf(e) { return e.shape + '|' + e.w.toFixed(2) + '|' + e.h.toFixed(2) + '|' + e.d.toFixed(2) + '|' + e.r.toFixed(2) + '|' + e.color + '|' + e.emissive + '|' + P.fog; }
     function yOffset(e) {
       if (e.shape === 'sphere' || e.shape === 'octa') return e.r;
       if (e.shape === 'cone' || e.shape === 'cyl') return e.h / 2;
       return e.h / 2;
     }
+    // 面朝标记与特效共用一只单位盒（按需缩放）——重建/高频生成不再各自 new 几何
+    var unitBox = new THREE.BoxGeometry(1, 1, 1);
     function build(e) {
       var group = new THREE.Group();
       var mesh = new THREE.Mesh(geometryFor(e), materialFor(e));
@@ -321,7 +334,8 @@
       }
       // 面朝标记：让玩家能看出角色朝向（实心障碍物不加）
       if (e.shape === 'box' && !e.solid && e.h >= 0.6) {
-        var visor = new THREE.Mesh(new THREE.BoxGeometry(Math.min(e.w * 0.6, 0.5), Math.min(e.h * 0.18, 0.18), 0.06), visorMat);
+        var visor = new THREE.Mesh(unitBox, visorMat);
+        visor.scale.set(Math.min(e.w * 0.6, 0.5), Math.min(e.h * 0.18, 0.18), 0.06);
         visor.position.set(0, e.h * 0.22, e.d / 2 + 0.03);
         group.add(visor);
       }
@@ -336,7 +350,8 @@
       var n = f.type === 'ring' ? 12 : 8;
       for (var i = 0; i < n; i++) {
         var mat = new THREE.MeshBasicMaterial({ color: f.color, transparent: true });
-        var p = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), mat);
+        var p = new THREE.Mesh(unitBox, mat);
+        p.scale.set(0.14, 0.14, 0.14);
         var a = (i / n) * Math.PI * 2;
         var sp = f.type === 'spark' ? 5 : 3;
         p.position.set(f.x, f.y, f.z);
@@ -390,6 +405,7 @@
         drawGround();
         applyWalls();
         applyLights();
+        disposeMatCache();   // 雾色变了，实体材质的调和底色也要换一套（旧材质在此统一释放）
       }
     }
 
@@ -419,7 +435,7 @@
       for (var p = particles.length - 1; p >= 0; p--) {
         var pt = particles[p], u = pt.userData;
         u.life -= s.dt;
-        if (u.life <= 0) { scene.remove(pt); particles.splice(p, 1); continue; }
+        if (u.life <= 0) { scene.remove(pt); pt.material.dispose(); particles.splice(p, 1); continue; }
         u.vy -= 9 * s.dt;
         pt.position.x += u.vx * s.dt; pt.position.y += u.vy * s.dt; pt.position.z += u.vz * s.dt;
         pt.material.opacity = Math.min(1, u.life * 2.5);
@@ -438,11 +454,16 @@
       renderer.dispose();
       boardTex.dispose();
       groundTex.dispose();
+      unitBox.dispose();
+      visorMat.dispose();
+      disposeMatCache();
+      for (var gk in geoCache) geoCache[gk].dispose();
+      geoCache = {};
+      if (shadowTex) { shadowTex.dispose(); shadowMat.dispose(); shadowGeo.dispose(); }
       if (particlePts) { particlePts.geometry.dispose(); particlePts.material.dispose(); }
       if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
     }
 
-    var camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
     resize();
     return { render: render, resize: resize, dispose: dispose };
   };

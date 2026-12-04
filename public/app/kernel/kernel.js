@@ -24,13 +24,34 @@
   function normalizeMood(m) {
     m = m && typeof m === 'object' ? m : {};
     return {
-      fog: num(m.fog, 0, 1, 0.45),                                  // 雾浓度（水墨云雾调高）
-      light: num(m.light, 0, 1, 0.7),                               // 光照强度（柔光治愈中高，恐怖压低）
-      warm: num(m.warm, 0, 1, 0.5),                                 // 色温：0 冷峻 → 1 暖柔
+      fog: coerce(m.fog, 0, 1, 0.45),                               // 雾浓度（水墨云雾调高）
+      light: coerce(m.light, 0, 1, 0.7),                            // 光照强度（柔光治愈中高，恐怖压低）
+      warm: coerce(m.warm, 0, 1, 0.5),                              // 色温：0 冷峻 → 1 暖柔
       celestial: CELESTIALS[m.celestial] ? m.celestial : 'none',    // 'sun' | 'moon' | 'none'
-      mountains: Math.round(num(m.mountains, 0, 4, 2)),             // 远山剪影层数
+      mountains: Math.round(coerce(m.mountains, 0, 4, 2)),          // 远山剪影层数
       particles: PARTICLE_KINDS[m.particles] ? m.particles : 'motes',
     };
+  }
+
+  /** 与 prompts.js coerceMood 同口径：数字字符串（'0.8'）也接受，非法回落默认。
+   *  注意与 num() 的区别——mood 是 LLM 直写字段，宽松一点免得氛围被静默吞掉。 */
+  function coerce(v, min, max, dflt) {
+    var n = Number(v);
+    return isFinite(n) ? Math.max(min, Math.min(max, n)) : dflt;
+  }
+
+  /** 色板校验：只收 #RRGGBB，非法回落默认——视图层到处 .slice(1)，坏值会炸渲染 */
+  var HEX_RE = /^#[0-9a-fA-F]{6}$/;
+  function normalizePalette(raw) {
+    var out = {};
+    var src = raw && typeof raw === 'object' ? raw : {};
+    for (var k in src) {
+      if (HEX_RE.test(String(src[k]))) out[k] = String(src[k]);
+    }
+    for (var d in DEFAULT_PALETTE) {
+      if (!(d in out)) out[d] = DEFAULT_PALETTE[d];
+    }
+    return out;
   }
 
   function num(v, min, max, dflt) {
@@ -68,7 +89,7 @@
       perspective: perspective,
       view: (gw.view === '2d' || gm.view === '2d') ? '2d' : '3d',
       showHp: gw.showHp !== false,
-      palette: Object.assign({}, DEFAULT_PALETTE, gw.palette || {}),
+      palette: normalizePalette(gw.palette),
       mood: normalizeMood(gw.mood),
     };
     var meta = {
@@ -396,8 +417,19 @@
       if (!m) return 0;
       return (0.2126 * parseInt(m[1].slice(0, 2), 16) + 0.7152 * parseInt(m[1].slice(2, 4), 16) + 0.0722 * parseInt(m[1].slice(4, 6), 16)) / 255;
     }
+    function mixCss(a, b, t) {
+      var ma = /^#([0-9a-f]{6})$/i.exec(String(a || '')), mb = /^#([0-9a-f]{6})$/i.exec(String(b || ''));
+      if (!ma || !mb) return a;
+      function ch(i) { return Math.round(parseInt(ma[1].slice(i, i + 2), 16) + (parseInt(mb[1].slice(i, i + 2), 16) - parseInt(ma[1].slice(i, i + 2), 16)) * t); }
+      return '#'
+        + ((1 << 24) + (ch(0) << 16) + (ch(2) << 8) + ch(4)).toString(16).slice(1);
+    }
+    var themeKey = '';
     function applyTheme(P) {
+      themeKey = String(P.accent) + '|' + String(P.collect);
       root.style.setProperty('--s2g-accent', P.accent || DEFAULT_PALETTE.accent);
+      // 属性条/血条用的强调色向雾色混两成：保住身份色，去掉「默认红进度条」的生硬
+      root.style.setProperty('--s2g-bar', mixCss(P.accent, P.fog, 0.2) || P.accent);
       root.style.setProperty('--s2g-title', relLum(P.collect) > 0.52 ? P.collect : '#f5efe2');
     }
 
@@ -428,11 +460,12 @@
       view = opts.createView({ state: sim.state, world: sim.state.world, container: viewHost });
       el.tip.textContent = sim.state.meta.controls.join(' · ');
     }
-    function hideOverlay() { el.overlay.hidden = true; }
+    function hideOverlay() { el.overlay.hidden = true; root.classList.remove('s2g-overlay-on'); }
     function showOverlay(kind, html) {
       el.overlay.className = 's2g-overlay ' + kind;
       el.overlay.innerHTML = html;
       el.overlay.hidden = false;
+      root.classList.add('s2g-overlay-on');   // 开始/结算画面在前时，HUD 退到背景
     }
     function startScreen() {
       var s = sim.state;
@@ -484,6 +517,9 @@
 
     var hudKey = '';
     function drawHud(s) {
+      // 运行时改 ctx.palette 的 accent/collect：主题色实时跟进（API 文档承诺「实时生效」）
+      var tk = String(s.palette.accent) + '|' + String(s.palette.collect);
+      if (tk !== themeKey) applyTheme(s.palette);
       var key = s.frame + '|' + s.goal + '|' + s.message + '|' + (s.overlay ? 1 : 0);
       if (key === hudKey) return;
       hudKey = key;

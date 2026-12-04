@@ -5,9 +5,14 @@ rem 用法：scripts\test.bat（同 npm test 的文件集）
 
 set "NODE_EXE="
 where node >nul 2>nul
-if not errorlevel 1 set "NODE_EXE=node"
-if defined NODE_EXE goto run
+if errorlevel 1 goto probe_zcode
+rem 命中 node 还要验证真的能跑：Microsoft Store 的应用执行别名会造出跑不动的存根
+node --version >nul 2>nul
+if errorlevel 1 goto probe_zcode
+set "NODE_EXE=node"
+goto run
 
+:probe_zcode
 if exist "D:\Program Files\ZCode\ZCode.exe" (
   set "NODE_EXE=D:\Program Files\ZCode\ZCode.exe"
   goto run
