@@ -6,6 +6,10 @@ import {
   currentEnding, allEndings, progressOf,
 } from '../engine/player-core.js';
 
+// 打字机句柄：模块级，typeParagraphs 写、舞台点击读（openPlayer 局部变量在模块级函数里不可见，
+// 严格模式下赋值会直接 ReferenceError 打断渲染）
+let typing = null;
+
 export function saveKeyOf(projectId) {
   return `xizao.save.${projectId}`;
 }
@@ -25,7 +29,6 @@ export function openPlayer(project, { resume = false, onClose }) {
   const script = project.script;
   let state = resume ? loadSave(project.id)?.state : null;
   if (!state || !sceneOf(script, state.sceneId)) state = createState(script);
-
   const root = el(`<div class="player" role="dialog" aria-label="试玩">
     <div class="player-top">
       <button class="icon-btn light" id="pl-exit" title="退出试玩（Esc）">${icon('x', 16)}</button>
@@ -55,8 +58,6 @@ export function openPlayer(project, { resume = false, onClose }) {
   };
   document.addEventListener('keydown', onKey);
   root.querySelector('#pl-exit').onclick = close;
-
-  let typing = null; // 打字机句柄
 
   function render() {
     renderStats();
@@ -175,36 +176,46 @@ function kindLabel(kind) {
   return { good: '善终', neutral: '中庸', bad: '警世' }[kind] || '结局';
 }
 
-/** 逐段打字机：每段依次淡入+逐字；返回 {finish()} 立即完成 */
+/** 逐段打字机：按时间戳推进（2 字/18ms）。后台标签页定时器被节流也没关系——
+ *  每次醒来都按流逝时间补齐进度；点击舞台可立即放完。 */
 function typeParagraphs(container, paragraphs, onDone) {
   container.innerHTML = paragraphs.map(() => `<p></p>`).join('');
   const ps = [...container.children];
+  const CHARS_PER_TICK = 2;
+  const TICK_MS = 18;
   let pi = 0;
+  let startedAt = 0; // 当前段落开始时间
   let timer = null;
+  let finished = false;
+
   const api = {
     finish() {
-      if (!timer) return;
+      if (finished) return;
+      finished = true;
       clearInterval(timer);
-      timer = null;
       ps.forEach((p, i) => (p.textContent = paragraphs[i]));
+      ps.forEach((p) => p.classList.remove('typing'));
       ps.forEach((p) => p.classList.add('shown'));
       pi = paragraphs.length;
       onDone?.();
     },
   };
   typing = api;
-  (function nextPara() {
+
+  function nextPara() {
+    if (finished) return;
     if (pi >= paragraphs.length) {
+      finished = true;
       typing = null;
       onDone?.();
       return;
     }
     const p = ps[pi];
     const text = paragraphs[pi];
-    let ci = 0;
+    startedAt = Date.now();
     p.classList.add('typing');
     timer = setInterval(() => {
-      ci += 2; // 每帧两字，节奏干脆
+      const ci = Math.min(text.length, Math.floor((Date.now() - startedAt) / TICK_MS) * CHARS_PER_TICK);
       p.textContent = text.slice(0, ci);
       if (ci >= text.length) {
         clearInterval(timer);
@@ -214,7 +225,8 @@ function typeParagraphs(container, paragraphs, onDone) {
         pi++;
         setTimeout(nextPara, 120);
       }
-    }, 18);
-  })();
+    }, TICK_MS);
+  }
+  nextPara();
   return api;
 }
