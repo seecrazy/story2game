@@ -25,6 +25,7 @@
 
 ## 待办
 
+- [x] Windows 一键脚本 scripts/（start/stop/status/restart/server-run，GBK+CRLF，全矩阵实测通过）
 - [ ] （可选）真 API Key 实测四段管线长文本表现
 - [ ] （可选）打字机全局速度开关（当前点击舞台可立即放完）
 - [ ] （可选）导出 HTML 的分享页尾部加水印与版本号

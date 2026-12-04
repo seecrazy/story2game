@@ -19,9 +19,24 @@
 
 ## 运行
 
+### Windows 一键脚本（推荐）
+
+`scripts/` 下提供双击即用的批处理（自动定位运行时：优先系统 Node.js，其次 ZCode 自带运行时，本机无需安装 Node）：
+
+| 脚本 | 作用 |
+| --- | --- |
+| `scripts\start.bat` | 启动服务并自动打开浏览器（已在运行则提示；新开的「戏造 server」窗口即服务本体，关闭它 = 停止） |
+| `scripts\stop.bat` | 停止服务（先关服务窗口，再兜底按端口清进程） |
+| `scripts\status.bat` | 查看运行状态与网关健康检查（`/api/health`） |
+| `scripts\restart.bat` | 重启 |
+
+默认端口 4173，可用环境变量 `PORT` 覆盖；`start.bat` 支持 `nopause` / `nobrowser` 参数（其余脚本调用时使用，手动无需关心）。
+
+### 命令行方式
+
 ```bash
 npm run dev        # 或 node server.mjs，默认 http://127.0.0.1:4173
-npm test           # node --test，30 个用例
+npm test           # node --test，39 个用例
 ```
 
 本机没有独立 Node.js 时（Git Bash）：
@@ -49,6 +64,7 @@ node --test "tests/*.test.mjs"
 ```
 story2game/
 ├─ server.mjs              # 本地网关：静态服务 + /api/chat + /api/probe（读响应体）
+├─ scripts/                # Windows 一键脚本：start / stop / status / restart / server-run
 ├─ public/
 │  ├─ index.html           # 壳
 │  ├─ styles.css           # 设计令牌与全站样式（纸感/墨色/朱砂红）
