@@ -4,8 +4,9 @@
 
 ## 当前状态（最新一轮：美术方向贯通）
 
-- **设计案美术方向 → 生成画面已打通**（ABoost 打磨，116/116 测试绿）：`world.mood` 六字段氛围词汇（fog/light/warm/celestial/mountains/particles）由内核解析、视图渲染——3D 全景背景板（天空渐变/天体/雾色分层远山）+ 参数化雾与光色温 + 氛围粒子云 + 接地暗斑 + HUD 主题色派生；2D 横版同口径；规划与写码提示词要求 art hex 取自设计案 artDirection.palette、mood 按方向映射。旧游戏无 mood 走缺省氛围不回归；真机验证过 3D（《火眼金睛》产物刷新重开）与 2D（落樱暖阳验证页 `public/games/_polish2d/`）。
+- **设计案美术方向 → 生成画面已打通**（ABoost 打磨闭环：双独立评审 + 返工，118/118 测试绿）：`world.mood` 六字段氛围词汇（fog/light/warm/celestial/mountains/particles）由内核解析、视图渲染——3D 全景背景板（天空渐变/天体/雾色分层远山）+ **按视角基距参数化的雾距** + 光色温 + 氛围粒子云 + 接地暗斑 + 实体材质吃雾色调和 + HUD 主题色派生（accent/bar/title 三变量，覆盖层在前时 HUD 减淡）；2D 横版同口径（视差远山/雾柱边界/柔化地面）；规划与写码提示词要求 art hex 取自设计案 artDirection.palette、mood 按方向映射。旧游戏无 mood 走缺省氛围不回归；palette 逐键校验（坏值回落默认，不再卡死错误页）。
 - **已知边界**：Cocos 视图未接 mood（表现接近旧版 Web，注册表 fit 已注明）；已生成的旧产物目录不会自动升级——重新跑一次打包（或把 `public/app/kernel/` 下三个文件 + kernel.css 内联进 index.html）即得新视图；`games/火眼金睛·三打白骨精-*` 已被手动刷新为当前内核并补了 mood（演示新管线效果）。
+- Windows 跑测试：`scripts\test.bat`（探测系统 Node——先 `node --version` 验证防 Store 存根——或 ZCode 运行时）。
 
 ## 当前状态（前轮：四需求落地）
 
