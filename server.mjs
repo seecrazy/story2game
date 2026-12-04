@@ -153,9 +153,12 @@ async function handleProbe(req, res) {
     model,
     messages: [{ role: 'user', content: '连接测试。请只回复八个字：戏造网关连接成功' }],
     temperature: 0,
-    maxTokens: 32,
+    maxTokens: 256, // 思考型模型的思维链会先消耗预算，32 太小导致正文恒为空
   });
-  const reply = out.body?.choices?.[0]?.message?.content?.trim() ?? '';
+  // 思考型模型（如 glm-4.6 默认开思考）可能把预算全花在思维链上：
+  // 正文为空但通道已连通，回退展示思维链片段作为「模型确实应答」的证据。
+  const msg = out.body?.choices?.[0]?.message;
+  const reply = String(msg?.content || msg?.reasoning_content || '').trim().slice(0, 120);
   return sendJson(res, out.status === 0 ? 502 : out.status, {
     status: out.status,
     model,

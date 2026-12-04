@@ -147,3 +147,33 @@ test('/api/probe 上游报错时带回上游 message', withServer(async (base, m
   assert.equal(data.body.error.message, '模型不存在: foo-1');
   assert.equal(data.reply, '');
 }));
+
+test('/api/probe 思考型模型正文为空时回退到思维链（修复「200 连接失败」）', withServer(async (base, mock) => {
+  // max_tokens 全部耗在 reasoning 上：content 空、reasoning_content 有内容
+  mock(() => new Response(JSON.stringify({
+    choices: [{ message: { content: '', reasoning_content: '  用户要求回显，我先确认格式……  ' } }],
+  }), { status: 200 }));
+  const res = await fetch(`${base}/api/probe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-ok' }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.reply, '用户要求回显，我先确认格式……');
+  assert.ok(data.body.choices, '响应体完整带回');
+}));
+
+test('/api/probe 200 但正文与思维链都为空时，状态与响应体如实带回', withServer(async (base, mock) => {
+  mock(() => new Response(JSON.stringify({ choices: [{ message: { content: '' } }] }), { status: 200 }));
+  const res = await fetch(`${base}/api/probe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-ok' }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.reply, '');
+  assert.equal(data.status, 200);
+  assert.ok(data.body.choices, '有 choices 即代表通道连通，由前端给成功文案');
+}));

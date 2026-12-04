@@ -43,6 +43,13 @@ export async function callChat({ messages, temperature, maxTokens, settings, sig
   }
   const content = data?.body?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) {
+    const reasoning = data?.body?.choices?.[0]?.message?.reasoning_content;
+    if (reasoning && String(reasoning).trim()) {
+      throw new LLMError('模型只返回了思考过程、没有输出正文（思考型模型常见）。请在「设置」里换用非思考模型（如 glm-4.5-air），或重试一次。', {
+        status: res.status,
+        detail: data?.body,
+      });
+    }
     throw new LLMError('上游没有返回任何内容', { status: res.status, detail: data?.body });
   }
   return content;

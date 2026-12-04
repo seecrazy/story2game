@@ -75,10 +75,14 @@ export function settingsModal(onSaved) {
         body: JSON.stringify(val()),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.reply) {
+      // 成功判据：HTTP ok 且（拿到回复文本，或响应里确有 choices）。
+      // 思考型模型可能只回思维链不回正文——那也是连通的证明，不许报「连接失败」。
+      if (res.ok && (data.reply || data.body?.choices?.length)) {
         box.innerHTML = `<div class="probe ok">${icon('check', 14)}<div>
           <strong>连接成功</strong>
-          <p>模型 <code>${esc(data.model)}</code> 回复：「${esc(data.reply)}」</p>
+          ${data.reply
+            ? `<p>模型 <code>${esc(data.model)}</code> 回复：「${esc(data.reply)}」</p>`
+            : '<p>通道已连通（HTTP 200，收到模型应答），但未返回正文——多为思考型模型输出被截断。</p><p class="dim">建议在「模型」中改用 glm-4.5-air / glm-4-flash 等非思考模型，或直接试跑一次解析。</p>'}
           <p class="dim">${esc(data.endpoint)}</p>
         </div></div>`;
       } else {
