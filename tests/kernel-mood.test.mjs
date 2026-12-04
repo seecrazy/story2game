@@ -58,12 +58,21 @@ test('mood 是普通配置对象：数值字段非法（字符串/NaN）回落�
   assert.equal(m.mountains, 2);
 });
 
+test('mood 显式空值（null/空串）回落默认而不是被 Number() 折成区间最小值（QA-09）', () => {
+  const m = S2G.createSim({ ...Game, world: { mood: { fog: null, light: '', warm: undefined, mountains: null } } }).state.world.mood;
+  assert.equal(m.fog, 0.45, 'fog:null 不该等于无雾（0）');
+  assert.equal(m.light, 0.7, "light:'' 不该等于全黑（0）");
+  assert.equal(m.warm, 0.5);
+  assert.equal(m.mountains, 2, 'mountains:null 不该等于无远山（0）');
+});
+
 test('mood 两层同口径：prompts.coerceMood 与内核 normalizeMood 对同一输入给出同一输出', async () => {
   // prompts.js 是 ES Module，动态导入；coerceMood 未导出，经 coercePlan 的 art.mood 间接取
   const { coercePlan } = await import(url.pathToFileURL(path.join(here, '..', 'public', 'app', 'prompts.js')).href);
   const cases = [
     { fog: '0.8', light: 0.6, warm: '0.25', celestial: 'moon', mountains: '3', particles: 'snow' },
     { fog: 2, light: -1, warm: 0.5, celestial: 'none', mountains: 9, particles: 'embers' },
+    { fog: null, light: '', warm: undefined, mountains: null },
     {},
   ];
   for (const mood of cases) {

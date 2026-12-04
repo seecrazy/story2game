@@ -9,9 +9,11 @@
 
   // ---------- 颜色小工具（hex ↔ rgb ↔ 混合） ----------
   function rgbOf(hex) {
-    var m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
-    if (!m) return [136, 136, 136];
-    return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)];
+    var m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(hex || ''));   // 8 位忽略 alpha
+    if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)];
+    var s = /^#([0-9a-f]{3})$/i.exec(String(hex || ''));                   // 3 位展开
+    if (s) return [parseInt(s[1][0] + s[1][0], 16), parseInt(s[1][1] + s[1][1], 16), parseInt(s[1][2] + s[1][2], 16)];
+    return [136, 136, 136];
   }
   function css(r, g, b) { return 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(b) + ')'; }
   function mix(a, b, t) {
@@ -125,7 +127,7 @@
           var ridge = ridgePath(rand, RIDGE_SAMPLES);
           var baseY = BH * (0.6 - 0.05 * (1 - far));      // 近层山脚更低（更近）
           var amp = BH * (0.3 - 0.12 * far);              // 近层更高
-          g.fillStyle = mix(ink, horizon, 0.12 + 0.78 * Math.pow(far, 0.75));
+          g.fillStyle = mix(ink, horizon, 0.1 + 0.85 * far * far);   // 远层按平方收敛：浓雾小视口下层差仍可读
           g.globalAlpha = 0.82 + 0.18 * far;
           g.beginPath();
           g.moveTo(0, BH);
@@ -198,10 +200,12 @@
     var wallMat = new THREE.MeshLambertMaterial({ color: 0x888888, transparent: true, opacity: 0.3 });
     function applyWalls() { wallMat.color.setStyle(mix(P.wall, P.fog, 0.55)); }
     applyWalls();
+    var wallMeshes = [];
     [[0, -b, b * 2 + 0.4, 0.3], [0, b, b * 2 + 0.4, 0.3], [-b, 0, 0.3, b * 2 + 0.4], [b, 0, 0.3, b * 2 + 0.4]].forEach(function (w) {
       var m = new THREE.Mesh(new THREE.BoxGeometry(w[2], 0.6, w[3]), wallMat);
       m.position.set(w[0], 0.3, w[1]);
       scene.add(m);
+      wallMeshes.push(m);
     });
 
     // ---------- 氛围粒子：跟随玩家的活动云（萤尘 / 花瓣 / 余烬 / 落雪） ----------
@@ -275,7 +279,7 @@
       c.width = c.height = 64;
       var sg = c.getContext('2d');
       var rg = sg.createRadialGradient(32, 32, 4, 32, 32, 30);
-      rg.addColorStop(0, 'rgba(10, 12, 10, 0.42)');
+      rg.addColorStop(0, 'rgba(10, 12, 10, 0.55)');
       rg.addColorStop(1, 'rgba(10, 12, 10, 0)');
       sg.fillStyle = rg;
       sg.fillRect(0, 0, 64, 64);
@@ -453,7 +457,13 @@
     function dispose() {
       renderer.dispose();
       boardTex.dispose();
+      boardMesh.geometry.dispose();
       groundTex.dispose();
+      ground.geometry.dispose();
+      for (var w = 0; w < wallMeshes.length; w++) wallMeshes[w].geometry.dispose();
+      if (grid) grid.geometry.dispose();
+      wallMat.dispose();
+      for (var p = particles.length - 1; p >= 0; p--) particles[p].material.dispose();
       unitBox.dispose();
       visorMat.dispose();
       disposeMatCache();

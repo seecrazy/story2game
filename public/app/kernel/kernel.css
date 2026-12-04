@@ -22,7 +22,7 @@
 
 .s2g-hud { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.25s ease; }
 /* 开始/结算画面在前时，HUD 退到背景（kernel boot 加减 s2g-overlay-on） */
-.s2g-root.s2g-overlay-on .s2g-hud { opacity: 0.28; }
+.s2g-root.s2g-overlay-on .s2g-hud { opacity: 0.1; }
 
 /* 属性条（左上） */
 .s2g-stats { position: absolute; left: 22px; top: 18px; display: flex; flex-direction: column; gap: 7px; min-width: 200px; }

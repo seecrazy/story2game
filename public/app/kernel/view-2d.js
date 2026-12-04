@@ -7,9 +7,11 @@
   var S2G = globalThis.S2G;
 
   function rgbOf(hex) {
-    var m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
-    if (!m) return [136, 136, 136];
-    return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)];
+    var m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(hex || ''));   // 8 位忽略 alpha
+    if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)];
+    var s = /^#([0-9a-f]{3})$/i.exec(String(hex || ''));                   // 3 位展开
+    if (s) return [parseInt(s[1][0] + s[1][0], 16), parseInt(s[1][1] + s[1][1], 16), parseInt(s[1][2] + s[1][2], 16)];
+    return [136, 136, 136];
   }
   function css(r, g, b) { return 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(b) + ')'; }
   function mix(a, b, t) {
@@ -102,7 +104,7 @@
       for (var i = 0; i < ridges.length; i++) {
         var L = ridges[i];
         var amp = Math.max(24, canvas.height * (0.26 - 0.1 * L.far));
-        g.fillStyle = mix(ink, horizon, 0.12 + 0.78 * Math.pow(L.far, 0.75));
+        g.fillStyle = mix(ink, horizon, 0.1 + 0.85 * L.far * L.far);   // 与 3D 同式：远层平方收敛保层差
         g.beginPath();
         g.moveTo(0, baseY);
         var shift = cam.x * U * L.par;
@@ -177,29 +179,37 @@
         g.fillRect(0, groundY(), canvas.width, canvas.height - groundY() + 2);
         g.fillStyle = darker(P.ground);   // 表层土：一条略深的边，勾出地平线
         g.fillRect(0, groundY(), canvas.width, 7);
-        var soften = g.createLinearGradient(0, groundY() - 12, 0, groundY());
+        var soften = g.createLinearGradient(0, groundY() - 30, 0, groundY());
         soften.addColorStop(0, 'rgba(0,0,0,0)');
         soften.addColorStop(1, P.fog);
         g.fillStyle = soften;
-        g.fillRect(0, groundY() - 12, canvas.width, 12);
-        // 地层竖纹：向雾色混一成半透明 + 逐根错位抖动，读作植被缝隙而不是栅栏
-        g.strokeStyle = mix(P.grid, P.fog, 0.3); g.lineWidth = 1; g.globalAlpha = 0.5;
-        for (var x = -world.bounds; x <= world.bounds; x += 2) {
-          var jx2 = ((x * 2654435761) % 5 + 5) % 5 - 2;   // 确定性抖动（±2px）
-          var px = Math.round(sx(s, x)) + 0.5 + jx2;
-          g.beginPath(); g.moveTo(px, groundY()); g.lineTo(px, canvas.height); g.stroke();
+        g.fillRect(0, groundY() - 30, canvas.width, 30);
+        // 地层竖纹读作植被缝隙：间距 / 长度 / 透明度 / 位置全部逐根伪随机（确定性，重绘稳定）
+        g.strokeStyle = mix(P.grid, P.fog, 0.3); g.lineWidth = 1;
+        var gy = groundY();
+        for (var xi = 0; ; xi++) {
+          var hsh = (xi * 2654435761 >>> 0);
+          var x = -world.bounds + xi * (1.6 + (hsh % 13) * 0.062);   // 1.6~2.4 变距
+          if (x > world.bounds) break;
+          var px = sx(s, x) + (((hsh >>> 8) % 13) - 6);              // ±6px 错位
+          var len = 40 + (hsh >>> 16) % 80;                          // 40~120px 截止
+          g.globalAlpha = 0.3 + (hsh >>> 24) % 31 / 100;             // 0.3~0.6
+          g.beginPath(); g.moveTo(px, gy + 2); g.lineTo(px, gy + 2 + len); g.stroke();
         }
         g.globalAlpha = 1;
-        // 边界墙：自下而上的雾色渐隐柱——标记不可通行，但不做生硬的实线
-        function wallColumn(px0) {
-          var wg = g.createLinearGradient(0, canvas.height * 0.25, 0, canvas.height);
-          wg.addColorStop(0, 'rgba(0,0,0,0)');
-          wg.addColorStop(1, P.wall);
-          g.fillStyle = wg;
-          g.fillRect(px0 - 6, 0, 6, canvas.height);
+        // 边界：宽幅侧雾幕（向场外渐浓）——读作雾墙而不是调试竖线
+        function mistEdge(pxEdge, dir) {
+          var Wm = 96;
+          var cw = rgbOf(P.wall), cf = rgbOf(P.fog);
+          var c0 = Math.round(cw[0] + (cf[0] - cw[0]) * 0.45), c1 = Math.round(cw[1] + (cf[1] - cw[1]) * 0.45), c2 = Math.round(cw[2] + (cf[2] - cw[2]) * 0.45);
+          var eg = g.createLinearGradient(pxEdge, 0, pxEdge + dir * Wm, 0);
+          eg.addColorStop(0, 'rgba(' + c0 + ',' + c1 + ',' + c2 + ',0.34)');
+          eg.addColorStop(1, 'rgba(' + c0 + ',' + c1 + ',' + c2 + ',0)');
+          g.fillStyle = eg;
+          g.fillRect(dir > 0 ? pxEdge : pxEdge - Wm, 0, Wm, canvas.height);
         }
-        wallColumn(sx(s, -world.bounds));
-        wallColumn(sx(s, world.bounds) + 6);
+        mistEdge(sx(s, -world.bounds), -1);
+        mistEdge(sx(s, world.bounds), 1);
       } else {
         // 俯视：场地之外整体压暗。天空色的留白会让人误认为是另一块可走区域
         g.fillStyle = 'rgba(15, 13, 10, 0.6)';
@@ -289,10 +299,11 @@
           g.restore();
         }
       }
-      // 发光体的光晕
+      // 发光体的光晕：玩法核心目标要一眼可辨——更大更亮，且带呼吸
       if (e.emissive) {
-        g.fillStyle = color; g.globalAlpha = 0.22;
-        g.beginPath(); g.arc(cx, cy, (e.r || Math.max(e.w, e.d) / 2) * U * 1.9, 0, Math.PI * 2); g.fill();
+        var breath = 0.78 + 0.22 * Math.sin((s.t || 0) * 4.2 + (e.id || 0));
+        g.fillStyle = color; g.globalAlpha = 0.4 * breath;
+        g.beginPath(); g.arc(cx, cy, (e.r || Math.max(e.w, e.d) / 2) * U * 2.6 * (0.92 + 0.08 * breath), 0, Math.PI * 2); g.fill();
         g.globalAlpha = 1;
       }
     }

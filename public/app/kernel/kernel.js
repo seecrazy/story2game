@@ -33,9 +33,10 @@
     };
   }
 
-  /** 与 prompts.js coerceMood 同口径：数字字符串（'0.8'）也接受，非法回落默认。
-   *  注意与 num() 的区别——mood 是 LLM 直写字段，宽松一点免得氛围被静默吞掉。 */
+  /** 与 prompts.js coerceMood 同口径：数字字符串（'0.8'）也接受；null/空串等「显式空」
+   *  回落默认而不是被 Number() 折成区间最小值（fog:null 不该等于无雾）。 */
   function coerce(v, min, max, dflt) {
+    if (v == null || v === '') return dflt;
     var n = Number(v);
     return isFinite(n) ? Math.max(min, Math.min(max, n)) : dflt;
   }
@@ -426,7 +427,7 @@
     }
     var themeKey = '';
     function applyTheme(P) {
-      themeKey = String(P.accent) + '|' + String(P.collect);
+      themeKey = String(P.accent) + '|' + String(P.collect) + '|' + String(P.fog);
       root.style.setProperty('--s2g-accent', P.accent || DEFAULT_PALETTE.accent);
       // 属性条/血条用的强调色向雾色混两成：保住身份色，去掉「默认红进度条」的生硬
       root.style.setProperty('--s2g-bar', mixCss(P.accent, P.fog, 0.2) || P.accent);
@@ -517,8 +518,8 @@
 
     var hudKey = '';
     function drawHud(s) {
-      // 运行时改 ctx.palette 的 accent/collect：主题色实时跟进（API 文档承诺「实时生效」）
-      var tk = String(s.palette.accent) + '|' + String(s.palette.collect);
+      // 运行时改 ctx.palette 的 accent/collect/fog：主题色实时跟进（API 文档承诺「实时生效」）
+      var tk = String(s.palette.accent) + '|' + String(s.palette.collect) + '|' + String(s.palette.fog);
       if (tk !== themeKey) applyTheme(s.palette);
       var key = s.frame + '|' + s.goal + '|' + s.message + '|' + (s.overlay ? 1 : 0);
       if (key === hudKey) return;

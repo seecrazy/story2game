@@ -273,14 +273,14 @@ const CELESTIALS = ['sun', 'moon', 'none'];
 const PARTICLE_KINDS = ['none', 'motes', 'petals', 'embers', 'snow'];
 function coerceMood(m) {
   m = m && typeof m === 'object' ? m : {};
-  const c01 = (v, d) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : d);
-  const mountains = Number(m.mountains);
+  const c01 = (v, d) => (v == null || v === '' ? d : Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : d);
+  const cMtn = (v) => (v == null || v === '' ? 2 : Number.isFinite(Number(v)) ? Math.max(0, Math.min(4, Math.round(Number(v)))) : 2);
   return {
     fog: c01(m.fog, 0.45),
     light: c01(m.light, 0.7),
     warm: c01(m.warm, 0.5),
     celestial: CELESTIALS.includes(m.celestial) ? m.celestial : 'none',
-    mountains: Number.isFinite(mountains) ? Math.max(0, Math.min(4, Math.round(mountains))) : 2,
+    mountains: cMtn(m.mountains),
     particles: PARTICLE_KINDS.includes(m.particles) ? m.particles : 'motes',
   };
 }
