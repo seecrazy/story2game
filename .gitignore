@@ -1,3 +1,4 @@
 node_modules/
 .zcode/
+.review/
 *.log

@@ -4,14 +4,15 @@ export function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
 }
 
-export function createState(script) {
+export function createState(script, { keepUnlocked = [] } = {}) {
   const stats = {};
   for (const s of script.stats) stats[s.id] = s.init;
   return {
     sceneId: script.start,
     stats,
     path: [script.start],
-    unlockedEndings: [],
+    // 结局图鉴跨局累计：重开时由调用方传入已解锁记录
+    unlockedEndings: [...keepUnlocked],
     finished: false,
   };
 }

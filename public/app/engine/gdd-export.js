@@ -20,7 +20,7 @@ export function gddToMarkdown(project) {
   lines.push(`> ${gdd.logline || ''}`);
   lines.push('');
   lines.push(`- **改编来源**：《${project.title}》（${SOURCE_TYPE_LABEL[project.sourceType] || '原著'}）`);
-  lines.push(`- **游戏类型**：${project.genre || gdd.genre || '待定'}`);
+  lines.push(`- **游戏类型**：${project.chosenType || gdd.genre || '待定'}`);
   lines.push(`- **设计工具**：戏造 story2game`);
   lines.push('');
 

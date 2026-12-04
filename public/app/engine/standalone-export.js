@@ -8,12 +8,13 @@ function embedJson(value) {
 export function buildStandaloneHtml(script, meta = {}) {
   const title = script.title;
   const sub = [meta.sourceTitle && `改编自《${meta.sourceTitle}》`, meta.genre].filter(Boolean).join(' · ');
+  const T = String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · 戏造原型</title>
+<title>${T} · 戏造原型</title>
 <style>
 :root{--paper:#faf7f1;--paper2:#f3eee2;--ink:#211c15;--ink2:#5c5346;--ink3:#8d8373;--line:#e0d9c8;--accent:#b3402a;--serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,serif}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -63,6 +64,7 @@ footer{margin-top:36px;border-top:1px solid var(--line);padding-top:14px;font-si
 const SCRIPT = ${embedJson(script)};
 const META = ${embedJson(sub)};
 const SAVE_KEY = 'xizao.export.' + SCRIPT.title;
+const E = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const $ = (id) => document.getElementById(id);
 const clamp = (v, mi, ma) => Math.min(ma, Math.max(mi, v));
 const sceneOf = (id) => SCRIPT.scenes.find((s) => s.id === id);
@@ -71,13 +73,13 @@ try { const raw = localStorage.getItem(SAVE_KEY); if (raw) { const s = JSON.pars
 if (!state) reset();
 
 function save(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v:1, gameTitle: SCRIPT.title, savedAt: Date.now(), state })); } catch (e) {} }
-function reset(){ const stats = {}; for (const s of SCRIPT.stats) stats[s.id] = s.init; state = { sceneId: SCRIPT.start, stats, path: [SCRIPT.start], unlockedEndings: [], finished: false }; save(); }
+function reset(){ const keep = state ? state.unlockedEndings : []; const stats = {}; for (const s of SCRIPT.stats) stats[s.id] = s.init; state = { sceneId: SCRIPT.start, stats, path: [SCRIPT.start], unlockedEndings: keep || [], finished: false }; save(); }
 function statDef(id){ return SCRIPT.stats.find((s) => s.id === id); }
 function choicesView(){ const sc = sceneOf(state.sceneId); return (sc.choices || []).map((c, i) => { let met = true, hint = c.hint || ''; if (c.require) { const d = statDef(c.require.stat); met = (state.stats[c.require.stat] || 0) >= c.require.gte; hint = '需 ' + (d ? d.name : c.require.stat) + ' ≥ ' + c.require.gte; } return { i, c, met, hint }; }); }
 function pick(i){ const v = choicesView().find((x) => x.i === i); if (!v || !v.met || state.finished) return; const c = v.c; for (const ef of (c.effects || [])) { const d = statDef(ef.stat); if (d) state.stats[ef.stat] = clamp(Math.round(state.stats[ef.stat] + ef.delta), d.min, d.max); } enter(c.next); }
 function goNext(){ const sc = sceneOf(state.sceneId); if (sc.next) enter(sc.next); }
 function enter(id){ const t = sceneOf(id); if (!t) return; state.path.push(id); state.sceneId = id; state.finished = !!t.ending; if (t.ending) { state.unlockedEndings = state.unlockedEndings.filter((e) => e.id !== id); state.unlockedEndings.push({ id, title: t.ending.title, kind: t.ending.kind || 'neutral' }); } save(); render(); }
-function render(){ $('title').textContent = SCRIPT.title; $('sub').textContent = META || (SCRIPT.protagonist ? '主角：' + SCRIPT.protagonist.name : ''); const total = SCRIPT.scenes.filter((s) => s.ending).length; $('endings-note').textContent = '已解锁结局 ' + state.unlockedEndings.length + ' / ' + total; const app = $('app'); const sc = sceneOf(state.sceneId); let h = '<div class="stats">'; for (const d of SCRIPT.stats) { const v = state.stats[d.id] ?? d.init; const w = ((v - d.min) / (d.max - d.min)) * 100; h += '<div class="stat"><div class="nm"><span>' + d.name + '</span><span>' + v + '</span></div><div class="bar"><i style="width:' + w + '%"></i></div></div>'; } h += '</div>'; if (sc.ending) { h += '<div class="ending"><div class="ending-kind">' + ({good:'善终',neutral:'中庸',bad:'警世'})[sc.ending.kind || 'neutral'] + '</div><div class="seal">' + sc.ending.title + '</div>'; sc.text.forEach((p) => h += '<p>' + p + '</p>'); h += '<div class="again"><button class="primary" onclick="reset();render()">再来一局</button></div></div>'; } else { h += '<div class="scene">'; if (sc.speaker) h += '<div class="speaker">' + sc.speaker + '</div>'; sc.text.forEach((p) => h += '<p>' + p + '</p>'); const cs = choicesView(); if (cs.length) { h += '<div class="choices">'; cs.forEach(({ c, met, hint }, i) => { h += '<button class="choice"' + (met ? '' : ' disabled') + ' onclick="pick(' + i + ')">' + c.text + (hint && !met ? '<span class="hint">' + hint + '</span>' : (c.effects && c.effects.length && met ? '<span class="hint">' + c.effects.map((e) => (e.delta > 0 ? '+' : '') + e.delta + ' ' + (statDef(e.stat) ? statDef(e.stat).name : e.stat)).join('，') + '</span>' : '')) + '</button>'; }); h += '</div>'; } else if (sc.next) { h += '<div class="next"><button onclick="goNext()">继续</button></div>'; } h += '</div>'; } app.innerHTML = h; }
+function render(){ $('title').textContent = SCRIPT.title; $('sub').textContent = META || (SCRIPT.protagonist ? '主角：' + SCRIPT.protagonist.name : ''); const total = SCRIPT.scenes.filter((s) => s.ending).length; $('endings-note').textContent = '已解锁结局 ' + state.unlockedEndings.length + ' / ' + total; const app = $('app'); const sc = sceneOf(state.sceneId); let h = '<div class="stats">'; for (const d of SCRIPT.stats) { const v = state.stats[d.id] ?? d.init; const w = ((v - d.min) / (d.max - d.min)) * 100; h += '<div class="stat"><div class="nm"><span>' + E(d.name) + '</span><span>' + v + '</span></div><div class="bar"><i style="width:' + w + '%"></i></div></div>'; } h += '</div>'; if (sc.ending) { h += '<div class="ending"><div class="ending-kind">' + ({good:'善终',neutral:'中庸',bad:'警世'})[sc.ending.kind || 'neutral'] + '</div><div class="seal">' + E(sc.ending.title) + '</div>'; sc.text.forEach((p) => h += '<p>' + E(p) + '</p>'); h += '<div class="again"><button class="primary" onclick="reset();render()">再来一局</button></div></div>'; } else { h += '<div class="scene">'; if (sc.speaker) h += '<div class="speaker">' + E(sc.speaker) + '</div>'; sc.text.forEach((p) => h += '<p>' + E(p) + '</p>'); const cs = choicesView(); if (cs.length) { h += '<div class="choices">'; cs.forEach(({ c, met, hint }, i) => { h += '<button class="choice"' + (met ? '' : ' disabled') + ' onclick="pick(' + i + ')">' + E(c.text) + (hint && !met ? '<span class="hint">' + E(hint) + '</span>' : (c.effects && c.effects.length && met ? '<span class="hint">' + c.effects.map((e) => (e.delta > 0 ? '+' : '') + e.delta + ' ' + E(statDef(e.stat) ? statDef(e.stat).name : e.stat)).join('，') + '</span>' : '')) + '</button>'; }); h += '</div>'; } else if (sc.next) { h += '<div class="next"><button onclick="goNext()">继续</button></div>'; } h += '</div>'; } app.innerHTML = h; }
 render();
 </script>
 </body>

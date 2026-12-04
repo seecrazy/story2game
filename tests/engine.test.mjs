@@ -168,3 +168,33 @@ test('progressOf 与 serializeSave 输出可用', () => {
   assert.equal(saved.gameTitle, s.title);
   assert.equal(saved.state.sceneId, 's1');
 });
+
+test('createState 传入 keepUnlocked 时结局图鉴跨局保留（QA-2）', () => {
+  const s = fixture();
+  let st = createState(s);
+  st = choose(s, st, 0);
+  st = choose(s, st, 0); // 解锁 e_good
+  assert.equal(st.unlockedEndings.length, 1);
+  const reopened = createState(s, { keepUnlocked: st.unlockedEndings });
+  assert.deepEqual(reopened.unlockedEndings, st.unlockedEndings);
+  assert.equal(reopened.sceneId, s.start); // 场景重置、图鉴保留
+  const fresh = createState(s);
+  assert.deepEqual(fresh.unlockedEndings, []); // 默认行为不变
+});
+
+test('所有选项都带 require 的死锁场景被拦截（QA-4）', () => {
+  const s = fixture();
+  s.scenes[1].choices = [
+    { text: '甲', require: { stat: 'eye', gte: 9 }, next: 'end_good' },
+    { text: '乙', require: { stat: 'mercy', gte: 8 }, next: 'end_bad' },
+  ];
+  const r = validateScript(s);
+  assert.ok(r.errors.some((e) => e.includes('死锁')));
+  // 混合场景（至少一个无门槛选项）不受影响
+  const ok = fixture();
+  ok.scenes[1].choices = [
+    { text: '甲', require: { stat: 'eye', gte: 9 }, next: 'end_good' },
+    { text: '乙', next: 'end_bad' },
+  ];
+  assert.equal(validateScript(ok).ok, true);
+});

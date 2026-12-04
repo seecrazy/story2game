@@ -77,13 +77,17 @@ function readBody(req, limit = 8 * 1024 * 1024) {
     req.on('data', (c) => {
       size += c.length;
       if (size > limit) {
-        reject(new Error('请求体过大'));
-        req.destroy();
+        // 超限：停止缓存并静默排空剩余数据，让 413 响应能完整送达
+        // （直接 destroy 会重置共享 socket，客户端只会看到连接中断）
+        chunks.length = 0;
+        req.removeAllListeners('data');
+        req.on('data', () => {});
+        resolve({ tooLarge: true });
         return;
       }
       chunks.push(c);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => resolve({ text: Buffer.concat(chunks).toString('utf8') }));
     req.on('error', reject);
   });
 }
@@ -101,8 +105,12 @@ function sendJson(res, status, obj) {
 /** /api/chat：浏览器 → 本地网关 → 上游。密钥只经内存转发，不落盘。 */
 async function handleChat(req, res) {
   let input;
+  const raw = await readBody(req);
+  if (raw.tooLarge) {
+    return sendJson(res, 413, { error: { message: '请求体超过 8MB 上限；请缩短原稿后重试。' } });
+  }
   try {
-    input = JSON.parse(await readBody(req));
+    input = JSON.parse(raw.text);
   } catch {
     return sendJson(res, 400, { error: { message: '请求体不是合法 JSON' } });
   }
@@ -124,8 +132,12 @@ async function handleChat(req, res) {
 /** /api/probe：连接测试。必须读取响应体并带回模型的实际回复片段。 */
 async function handleProbe(req, res) {
   let input = {};
+  const raw = await readBody(req);
+  if (raw.tooLarge) {
+    return sendJson(res, 413, { error: { message: '请求体超过 8MB 上限。' } });
+  }
   try {
-    input = JSON.parse(await readBody(req));
+    input = JSON.parse(raw.text);
   } catch {
     /* 允许空体，走环境变量 */
   }

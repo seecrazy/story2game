@@ -108,6 +108,18 @@ test('/api/chat 缺 Key 且无环境变量时给出指引', withServer(async (ba
   assert.match(data.error.message, /API Key/);
 }));
 
+test('超大请求体返回 413 而不是重置连接（QA-7）', withServer(async (base) => {
+  const big = 'x'.repeat(9 * 1024 * 1024);
+  const res = await fetch(`${base}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: 'sk-x', messages: [{ role: 'user', content: big }] }),
+  });
+  assert.equal(res.status, 413);
+  const data = await res.json();
+  assert.match(data.error.message, /8MB/);
+}));
+
 test('/api/probe 读取响应体并返回模型实际回复', withServer(async (base, mock) => {
   mock(() => new Response(JSON.stringify({ choices: [{ message: { content: '  戏造网关连接成功  ' } }] }), { status: 200 }));
   const res = await fetch(`${base}/api/probe`, {

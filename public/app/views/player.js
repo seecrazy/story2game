@@ -80,7 +80,8 @@ export function openPlayer(project, { resume = false, onClose }) {
           </div>
         </div>`;
       box.querySelector('#pl-again').onclick = () => {
-        state = createState(script);
+        // 重开保留结局图鉴（QA-2：跨局累计不丢进度）
+        state = createState(script, { keepUnlocked: state.unlockedEndings });
         persist();
         render();
       };
@@ -106,6 +107,20 @@ export function openPlayer(project, { resume = false, onClose }) {
       const opts = availableChoices(script, state);
       if (opts.length) {
         choicesBox.hidden = false;
+        // 全锁死局防护（QA-4）：所有选项的检定都不达标时给出出口，而不是无声卡死
+        if (!opts.some((o) => o.met)) {
+          choicesBox.innerHTML = `
+            <div class="deadlock">
+              <p>此处的抉择都需要更高的属性才可解锁——这一局的路线走进了死局。</p>
+              <button class="btn ghost" id="pl-dead-restart">${icon('refresh', 14)} 重新开始</button>
+            </div>`;
+          choicesBox.querySelector('#pl-dead-restart').onclick = () => {
+            state = createState(script, { keepUnlocked: state.unlockedEndings });
+            persist();
+            render();
+          };
+          return;
+        }
         choicesBox.innerHTML = opts.map(
           ({ choice, met, hint }, i) => `
           <button class="choice ${met ? '' : 'locked'}" data-i="${i}" ${met ? '' : 'disabled'}>

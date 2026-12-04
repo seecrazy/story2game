@@ -18,13 +18,22 @@ function readJson(key, fallback) {
   }
 }
 
+function writeJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (err) {
+    // 隐私模式/配额满：写入失败不阻断使用，提示到控制台即可
+    console.warn('[戏造] 本地存储写入失败：', err?.message || err);
+  }
+}
+
 export function loadSettings() {
   return { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_KEY, {}) };
 }
 
 export function saveSettings(patch) {
   const next = { ...loadSettings(), ...patch };
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+  writeJson(SETTINGS_KEY, next);
   return next;
 }
 
@@ -38,7 +47,7 @@ export function loadProjects() {
 }
 
 export function saveProjects(list) {
-  localStorage.setItem(PROJECTS_KEY, JSON.stringify(list));
+  writeJson(PROJECTS_KEY, list);
 }
 
 export function getProject(id) {

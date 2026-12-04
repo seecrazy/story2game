@@ -81,6 +81,9 @@ export function validateScript(script) {
     }
     if (!hasChoices && !hasNext) fail(`${tag} 非结局场景必须有 choices 或 next`);
     if (hasChoices && hasNext) fail(`${tag} choices 与 next 不能同时存在`);
+    if (hasChoices && sc.choices.every((c) => c.require)) {
+      fail(`${tag} 所有选项都带 require 检定——属性不足的玩家会在此死锁；至少保留一个无门槛选项`);
+    }
     if (hasNext && sc.next === sc.id) fail(`${tag} next 指向自己，会死循环`);
     if (hasChoices) {
       sc.choices.forEach((c, j) => {
