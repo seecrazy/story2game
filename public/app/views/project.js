@@ -229,23 +229,85 @@ function renderAnalysisStep(body, p, { open, rerender }) {
 
 // ---------- 第三步：选型 ----------
 
+// 第叁步的段位记忆（智能推荐 recs / 快速配置 simple / 高级配置 advanced），会话内有效
+const genreTabs = new Map();
+
 function renderGenreStep(body, p, { open, rerender }) {
   if (!p.analysis) {
     body.innerHTML = emptyStep('缺少解析结果', '先完成第二步「解析」，再来挑选游戏类型。',
       `<a class="btn primary" href="#/p/${esc(p.id)}/2">去解析</a>`);
     return;
   }
+
+  const tab = genreTabs.get(p.id) || 'recs';
+  const genGdd = (overwriteConfirm) => {
+    const run = () => runStage(
+      p,
+      'gdd',
+      async (signal) => {
+        p.gdd = await generateGdd({ ...p, signal });
+        upsertProject(p);
+      },
+      { rerender, onDone: () => { toast('设计案已生成'); open(`#/p/${p.id}/4`); } },
+    );
+    if (overwriteConfirm && p.gdd) {
+      confirmBox('重新生成会覆盖现有设计案，继续？', { confirmText: '重新生成' }).then((ok) => ok && run());
+    } else run();
+  };
+
+  body.innerHTML = `
+    <nav class="genre-tabs" role="tablist">
+      ${[
+        ['recs', '智能推荐'],
+        ['simple', '快速配置'],
+        ['advanced', '高级配置'],
+      ].map(([id, label]) => `
+        <button class="genre-tab ${tab === id ? 'on' : ''}" data-tab="${id}" role="tab" aria-selected="${tab === id}">${label}</button>`).join('')}
+    </nav>
+    <div id="genre-panel"></div>`;
+
+  const panel = body.querySelector('#genre-panel');
+  body.querySelectorAll('.genre-tab').forEach((b) => {
+    b.onclick = () => {
+      genreTabs.set(p.id, b.dataset.tab);
+      renderGenreStep(body, p, { open, rerender });
+    };
+  });
+
+  if (tab === 'simple' || tab === 'advanced') {
+    import('./configurator.js').then(({ renderConfigPanel }) =>
+      renderConfigPanel(panel, p, tab, { rerender, runGdd: () => genGdd(false) }));
+    return;
+  }
+  renderRecsTab(panel, p, { rerender, genGdd, doRecommend: (regen) => doRecommend(regen) });
+
+  function doRecommend(regenerate) {
+    runStage(
+      p,
+      'recommend',
+      async (signal) => {
+        p.recommendations = await recommendTypes({ ...p, signal });
+        if (!regenerate && !p.chosenType) p.chosenType = p.recommendations.candidates[0].type;
+        upsertProject(p);
+      },
+      { rerender, onDone: () => toast('类型推荐已生成') },
+    );
+  }
+}
+
+function renderRecsTab(panel, p, { rerender, genGdd, doRecommend }) {
   const recs = p.recommendations?.candidates || [];
   if (!recs.length) {
-    body.innerHTML = emptyStep('尚未生成类型推荐', '根据解析结果，推演最适合这部作品的 3~4 个改编方向。',
+    panel.innerHTML = emptyStep('尚未生成类型推荐', '根据解析结果，推演最适合这部作品的 3~4 个改编方向；也可以切到「快速配置」手动选型。',
       `<button class="btn primary" id="btn-rec">${icon('sparkle', 15)} 生成类型推荐</button>`);
-    body.querySelector('#btn-rec').onclick = () => doRecommend();
+    panel.querySelector('#btn-rec').onclick = () => doRecommend();
     return;
   }
 
-  body.innerHTML = `
+  panel.innerHTML = `
+    ${p.chosenType && !p.customType ? `<div class="chosen-hint">${icon('check', 14)} 当前已选：${esc(p.chosenType)}（点其他候选可改选）</div>` : ''}
     <div class="recs">${recs.map(
-      (r, i) => `
+      (r) => `
       <button class="rec ${p.chosenType === r.type ? 'chosen' : ''}" data-type="${esc(r.type)}">
         <span class="rec-radio" aria-hidden="true"></span>
         <div class="rec-main">
@@ -271,7 +333,7 @@ function renderGenreStep(body, p, { open, rerender }) {
       <button class="btn primary" id="btn-gdd" ${p.chosenType ? '' : 'disabled'}>生成本案 ${icon('arrowRight', 14)}</button>
     </div>`;
 
-  body.querySelectorAll('[data-type]').forEach((b) => {
+  panel.querySelectorAll('[data-type]').forEach((b) => {
     b.onclick = () => {
       p.chosenType = b.dataset.type;
       delete p.customType;
@@ -279,8 +341,8 @@ function renderGenreStep(body, p, { open, rerender }) {
       rerender();
     };
   });
-  body.querySelector('#btn-custom').onclick = () => {
-    const v = body.querySelector('#custom-input').value.trim();
+  panel.querySelector('#btn-custom').onclick = () => {
+    const v = panel.querySelector('#custom-input').value.trim();
     if (!v) return toast('先填写自定义类型名称', 'error');
     p.chosenType = v;
     p.customType = true;
@@ -288,31 +350,8 @@ function renderGenreStep(body, p, { open, rerender }) {
     toast(`已采用自定义类型：${v}`);
     rerender();
   };
-  body.querySelector('#btn-rerec').onclick = () => doRecommend(true);
-  body.querySelector('#btn-gdd').onclick = () => {
-    runStage(
-      p,
-      'gdd',
-      async (signal) => {
-        p.gdd = await generateGdd({ ...p, signal });
-        upsertProject(p);
-      },
-      { rerender, onDone: () => { toast('设计案已生成'); open(`#/p/${p.id}/4`); } },
-    );
-  };
-
-  function doRecommend(regenerate) {
-    runStage(
-      p,
-      'recommend',
-      async (signal) => {
-        p.recommendations = await recommendTypes({ ...p, signal });
-        if (!regenerate && !p.chosenType) p.chosenType = p.recommendations.candidates[0].type;
-        upsertProject(p);
-      },
-      { rerender, onDone: () => toast('类型推荐已生成') },
-    );
-  }
+  panel.querySelector('#btn-rerec').onclick = () => doRecommend(true);
+  panel.querySelector('#btn-gdd').onclick = () => genGdd(p.gdd);
 }
 
 // ---------- 第四步：设计案 ----------

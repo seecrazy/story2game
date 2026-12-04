@@ -3,11 +3,21 @@
 import { chatJson } from './llm.js';
 import { validateScript } from './engine/schema.js';
 import { sourceTypeLabel } from './store.js';
+import { profileToPromptText } from './genres.js';
 
 const JSON_ONLY = '你只输出一个合法 JSON 对象，不要任何解释、不要 Markdown 围栏。';
 
 function isStr(v) { return typeof v === 'string' && v.trim(); }
 function strArray(v, min = 0) { return Array.isArray(v) && v.length >= min && v.every(isStr); }
+
+/** 类型配置块：维度化 profile 优先，向后兼容仅有 chosenType 字符串的旧工案 */
+function genreBlock({ chosenType, genreProfile }) {
+  const profileText = genreProfile ? profileToPromptText(genreProfile) : '';
+  const head = `改编方向：${chosenType || '待定'}。`;
+  return profileText
+    ? `${head}\n游戏类型配置（多维度，设计须与之严格对齐）：\n${profileText}`
+    : head;
+}
 
 // ---------- 第一步：解析原稿 ----------
 
@@ -81,10 +91,10 @@ ${JSON.stringify(analysis, null, 0)}
 
 // ---------- 第三步：设计案（GDD） ----------
 
-export async function generateGdd({ title, sourceType, analysis, chosenType, signal }) {
+export async function generateGdd({ title, sourceType, analysis, chosenType, genreProfile, signal }) {
   const system =
     '你是主策划，写一份能直接指导原型开发的游戏设计案。中文，术语准确，不说空话。' + JSON_ONLY;
-  const user = `为《${title}》（${sourceTypeLabel(sourceType)}）撰写游戏设计案，改编方向是「${chosenType}」。
+  const user = `为《${title}》（${sourceTypeLabel(sourceType)}）撰写游戏设计案。${genreBlock({ chosenType, genreProfile })}
 
 要求：
 - title：改编游戏名（可不同于原著名）；logline：35 字内一句话概念；
@@ -119,10 +129,10 @@ ${JSON.stringify(analysis)}
 
 // ---------- 第四步：可玩剧本脚本 ----------
 
-export async function generateScript({ title, sourceType, analysis, chosenType, gdd, signal }) {
+export async function generateScript({ title, sourceType, analysis, chosenType, genreProfile, gdd, signal }) {
   const system =
     '你是叙事系统设计师，写可以直接跑在文字冒险引擎上的分支剧本。文笔要好，选择要有真实代价。' + JSON_ONLY;
-  const user = `为《${title}》生成「${chosenType}」方向的可玩原型剧本，一局 8~15 个场景、3~5 个结局。
+  const user = `为《${title}》生成可玩原型剧本，一局 8~15 个场景、3~5 个结局。${genreBlock({ chosenType, genreProfile })}
 
 硬性格式（引擎会校验，不合规会被打回）：
 {

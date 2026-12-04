@@ -376,6 +376,101 @@ h1, h2, h3, h4 { font-family: var(--serif); font-weight: 700; letter-spacing: 0.
 }
 .custom-row input:focus { outline: none; border-color: var(--accent); }
 
+/* ---------- 选型配置器 ---------- */
+
+.genre-tabs {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper-3);
+  overflow: hidden;
+  margin-bottom: 26px;
+}
+.genre-tab {
+  font: 13.5px/1 var(--sans);
+  color: var(--ink-2);
+  background: none;
+  border: none;
+  border-right: 1px solid var(--line);
+  padding: 10px 20px;
+  cursor: pointer;
+  letter-spacing: 0.08em;
+  transition: color 0.15s, background 0.15s;
+}
+.genre-tab:last-child { border-right: none; }
+.genre-tab:hover { background: var(--paper-2); }
+.genre-tab.on { color: var(--accent-deep); background: var(--accent-wash); box-shadow: inset 0 -2px 0 var(--accent); }
+
+.chosen-hint {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 13px; color: var(--ok);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--ok);
+  background: #eef2ea;
+  border-radius: var(--radius);
+  padding: 9px 13px;
+  margin-bottom: 14px;
+}
+
+.config-panel { display: flex; flex-direction: column; gap: 26px; }
+.gdim { border-top: 1px solid var(--line); padding-top: 14px; }
+.gdim-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.gdim-label { font-family: var(--serif); font-size: 15px; font-weight: 700; letter-spacing: 0.1em; }
+.gdim-req {
+  font-style: normal; font-size: 11px; color: var(--accent-deep);
+  border: 1px solid var(--accent); border-radius: 2px; padding: 0 5px;
+}
+.gdim-hint { font-size: 12px; color: var(--ink-3); }
+.gchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.gchip-subgroup { margin-bottom: 10px; }
+.gchip-sublabel { display: block; font-size: 11.5px; color: var(--ink-3); letter-spacing: 0.14em; margin-bottom: 6px; }
+.gchip {
+  font: 13px/1.6 var(--sans);
+  color: var(--ink-2);
+  background: var(--paper-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.gchip:hover { border-color: var(--ink-2); }
+.gchip.on {
+  color: var(--accent-deep);
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.chip-abbr { font-size: 11px; color: var(--ink-3); margin-left: 5px; }
+.gchip.on .chip-abbr { color: var(--accent); opacity: 0.75; }
+
+.gcompose {
+  display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  border: 1px solid var(--line-strong);
+  border-left: 2px solid var(--accent);
+  background: var(--paper-3);
+  border-radius: var(--radius);
+  padding: 13px 16px;
+}
+.gcompose-label { font-size: 12px; color: var(--ink-3); letter-spacing: 0.18em; flex: none; }
+.gcompose-value { font-family: var(--serif); font-size: 15.5px; font-weight: 700; color: var(--ink); word-break: break-all; }
+.gcompose-value.empty { font-weight: 400; color: var(--ink-3); font-family: var(--sans); font-size: 13.5px; }
+
+.gnote {
+  width: 100%; font: 14px/1.7 var(--sans); color: var(--ink);
+  background: var(--paper-3); border: 1px solid var(--line-strong);
+  border-radius: var(--radius); padding: 9px 12px; resize: vertical;
+}
+.gnote:focus { outline: none; border-color: var(--accent); }
+
+.gapply { display: flex; align-items: center; gap: 14px; }
+.gapply-warn { font-size: 12.5px; color: var(--accent-deep); }
+.gsimple-more { font-size: 12.5px; color: var(--ink-3); }
+
+@media (max-width: 600px) {
+  .genre-tab { padding: 9px 12px; font-size: 12.5px; }
+  .gcompose-value { font-size: 14px; }
+}
+
 /* ---------- 设计案 ---------- */
 
 .gdd-head { border-bottom: 1px solid var(--line-strong); padding-bottom: 22px; margin-bottom: 34px; }

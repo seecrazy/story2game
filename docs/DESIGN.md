@@ -39,8 +39,10 @@ OpenAI 兼容端点（默认 open.bigmodel.cn，用户可换）
 ## 3. 数据模型
 
 **工案 project**（localStorage `xizao.projects.v1`）：
-`{ id, title, sourceType(novel|drama|movie|anime|other), source, analysis?, recommendations?, chosenType?, customType?, gdd?, script?, demo?, createdAt, updatedAt }`
+`{ id, title, sourceType(novel|drama|movie|anime|other), source, analysis?, recommendations?, chosenType?, customType?, genreProfile?, gdd?, script?, demo?, createdAt, updatedAt }`
 步骤可达性由数据推导（`maxStepOf`），不单独存进度字段——单一事实源。
+
+**选型配置器 genreProfile**（`public/app/genres.js`）：8 个可叠加维度（核心玩法/画面/联机/社交对抗/商业模式/节奏/叙事/平台）+ 补充说明。核心玩法=经典 9 类 + 复合 13 类，multi；画面/社交/节奏/叙事单选；联机/商业/平台多选。`composeTypeString(profile)` 合成展示串写入 chosenType；`profileToPromptText` 生成管线提示词片段（generateGdd/generateScript 严格对齐）。快速配置=仅核心玩法；高级配置=全维度；草稿在模块级 Map，两档共享。旧工案无 profile 字段由 normalizeProfile 兼容为空骨架。
 
 **剧本 script**（LLM 产物，必须过 `validateScript`）：
 `{ title, protagonist, stats[{id,name,init,min,max}], start, scenes[{id,speaker?,text[],choices[]|next, ending?}] }`
