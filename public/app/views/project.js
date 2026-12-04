@@ -9,6 +9,8 @@ import { LLMError } from '../llm.js';
 import { gddToMarkdown } from '../engine/gdd-export.js';
 import { buildStandaloneHtml } from '../engine/standalone-export.js';
 import { allEndings } from '../engine/player-core.js';
+import { buildGameConfig } from '../gamegen.js';
+import { buildGameHtml } from '../game-template.js';
 import { openPlayer, saveKeyOf, loadSave } from './player.js';
 
 const CN_NUM = ['壹', '贰', '叁', '肆', '伍'];
@@ -518,6 +520,13 @@ function renderProtoStep(body, p, { open, rerender }) {
         <div class="step-actions center">
           ${save ? `<button class="btn ghost lg" id="btn-resume">${icon('play', 14)} 继续上次（${esc(save.state.unlockedEndings.length)} 结局）</button>` : ''}
           <button class="btn primary lg" id="btn-play">${icon('play', 15)} ${save ? '从头开一局' : '开始试玩'}</button>
+          <button class="btn primary lg" id="btn-game">${icon('compass', 15)} 生成 3D 游戏原型</button>
+        </div>
+        <p class="game-note">维度真实生效：${esc((p.genreProfile?.perspective || []).length ? '视角 → ' + ({ fp: '第一人称', tp: '第三人称', 'top-down': '俯视角', 'side-scroll': '横版卷轴', isometric: '等距视角' }[p.genreProfile.perspective[0]] || '第三人称') : '相机默认第三人称（可在选型里配视角）')}；${esc((p.genreProfile?.visual || []).length ? '画面 → ' + ({ pixel: '体素像素化', '2d': '正交扁平化', '2.5d': '2.5D 构图', '3d': '全 3D 透视' }[p.genreProfile.visual[0]] || '全 3D') : '默认全 3D')}；题材 → 世界色板与命名；剧本属性 → 游戏 HUD。机制为「移动/跳跃/射击/踩踏/收集」原型层，产出目录双击 index.html 即玩。</p>
+        <div class="game-out" id="game-out" hidden>
+          <span class="game-ok">${icon('check', 14)} 3D 原型已生成</span>
+          <a class="btn primary" id="btn-open-game" href="#" target="_blank" rel="noopener">${icon('play', 14)} 打开游戏</a>
+          <code class="game-dir" id="game-dir"></code>
         </div>
       </div>
       <aside class="proto-side">
@@ -538,6 +547,36 @@ function renderProtoStep(body, p, { open, rerender }) {
   const play = (resume) => openPlayer(p, { resume, onClose: () => renderProject(p.id, 5, { open, rerender }) });
   body.querySelector('#btn-play').onclick = () => play(false);
   body.querySelector('#btn-resume')?.addEventListener('click', () => play(true));
+
+  // 生成 3D 可玩原型：工案维度 → 游戏参数 → 模板 HTML → 服务器写入 public/games/<id>/
+  body.querySelector('#btn-game').onclick = async () => {
+    const btn = body.querySelector('#btn-game');
+    btn.disabled = true;
+    btn.textContent = '正在生成 3D 原型…';
+    try {
+      const cfg = buildGameConfig(p);
+      const html = buildGameHtml(cfg);
+      const res = await fetch('/api/game/write', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: p.id, html }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `写入失败（HTTP ${res.status}）`);
+      const out = body.querySelector('#game-out');
+      out.hidden = false;
+      out.querySelector('#btn-open-game').href = data.url;
+      out.querySelector('#game-dir').textContent = data.dir;
+      window.open(data.url, '_blank');
+    } catch (err) {
+      toast(String(err.message || err).slice(0, 80), 'error');
+      btn.disabled = false;
+      btn.innerHTML = `${icon('compass', 15)} 生成 3D 游戏原型`;
+      return;
+    }
+    btn.textContent = '重新生成 3D 原型';
+    btn.disabled = false;
+  };
   body.querySelector('#btn-regen').onclick = async () => {
     if (!(await confirmBox('重新生成会覆盖当前剧本与结局图鉴进度，确定？', { danger: true, confirmText: '重新生成' }))) return;
     gen();

@@ -2,7 +2,7 @@
 // 职责：静态文件服务 + 把浏览器对 LLM 的请求代理到用户配置的 OpenAI 兼容端点。
 // 零依赖，Node >= 18（使用内置 fetch / http）。
 import http from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile, mkdir, copyFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -180,6 +180,44 @@ async function handleProbe(req, res) {
   });
 }
 
+/** /api/game/write：把生成的游戏 HTML 写入 public/games/<projectId>/，并复制 three.min.js 供 file:// 直开。
+ *  projectId 严格限制为安全字符，杜绝路径注入。 */
+async function handleGameWrite(req, res) {
+  const raw = await readBody(req);
+  if (raw.tooLarge) {
+    return sendJson(res, 413, { error: { message: '请求体超过 8MB 上限。' } });
+  }
+  let input;
+  try {
+    input = JSON.parse(raw.text);
+  } catch {
+    return sendJson(res, 400, { error: { message: '请求体不是合法 JSON' } });
+  }
+  const projectId = String(input.projectId || '');
+  const html = String(input.html || '');
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(projectId)) {
+    return sendJson(res, 400, { error: { message: 'projectId 只允许字母数字下划线连字符' } });
+  }
+  if (!html.startsWith('<!DOCTYPE html>') || html.length > 2 * 1024 * 1024) {
+    return sendJson(res, 400, { error: { message: '游戏内容不合法或超过 2MB' } });
+  }
+  const dir = path.join(PUBLIC_DIR, 'games', projectId);
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'index.html'), html, 'utf8');
+  const vendor = path.join(PUBLIC_DIR, 'vendor', 'three.min.js');
+  const vendorDst = path.join(dir, 'three.min.js');
+  try {
+    await stat(vendorDst);
+  } catch {
+    await copyFile(vendor, vendorDst);
+  }
+  return sendJson(res, 200, {
+    ok: true,
+    url: `/games/${projectId}/index.html`,
+    dir,
+  });
+}
+
 // ---------- 静态服务 ----------
 
 function safeJoin(root, urlPath) {
@@ -219,6 +257,7 @@ export function createApp() {
     try {
       if (req.method === 'POST' && req.url === '/api/chat') return await handleChat(req, res);
       if (req.method === 'POST' && req.url === '/api/probe') return await handleProbe(req, res);
+      if (req.method === 'POST' && req.url === '/api/game/write') return await handleGameWrite(req, res);
       if (req.method === 'GET' && req.url === '/api/health') return sendJson(res, 200, { ok: true, name: 'story2game', hasEnvKey: Boolean(process.env.S2G_API_KEY), envModel: process.env.S2G_MODEL || null, envBaseUrl: process.env.S2G_BASE_URL || null });
       if (req.method === 'GET') return await serveStatic(req, res);
       res.writeHead(405);

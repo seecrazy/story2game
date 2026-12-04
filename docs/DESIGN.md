@@ -44,6 +44,13 @@ OpenAI 兼容端点（默认 open.bigmodel.cn，用户可换）
 
 **选型配置器 genreProfile**（`public/app/genres.js`）：11 个可叠加维度（核心玩法/画面/视角/美术风格/题材世界观/联机/社交对抗/商业模式/节奏/叙事/平台）+ 补充说明。核心玩法=经典 9 类（各带子类谱系，如 RPG→ARPG/JRPG/CRPG/SRPG）+ 复合 13 类（roguelike/card/interactive-narrative 带子类）；子类存 `profile.subtypes[玩法id]`，合成串以「玩法（子类·简称）」呈现，未选玩法的子类自动剔除。快速配置=仅核心玩法；高级配置=全维度；草稿在模块级 Map，两档共享。旧工案无 profile 字段由 normalizeProfile 兼容为空骨架。
 
+**可玩 3D 游戏原型层**（game-template.js / gamegen.js / server /api/game/write）：
+- 产物：`public/games/<工案id>/index.html + three.min.js`（three r128 UMD 本地化），**file:// 双击即玩**（引擎代码无 module/无 CDN）。
+- 维度真实映射：视角→相机系统（fp/tp/top-down/side/iso 五模式运动学各异）；画面 pixel/2d→体素化（低 pixelRatio+全 Box 几何）；题材→世界色板/雾/命名（14 题材表）；GDD 或剧本 stats→HUD 属性条；主角名取剧本 protagonist。
+- 机制原型层：WASD 移动/跳跃、F 能量弹、敌人巡逻 AI、踩踏/射击击溃、收集目标计数、接触伤害+击退+无敌闪烁、胜利/失败覆盖层、WebAudio 合成音效。
+- 边界诚实声明：这是「可玩原型」非成品——多人/经营/TD 等差异化玩法模板为后续迭代；产出目录已 gitignore。
+- 写入 API 严格校验 projectId（^[A-Za-z0-9_-]{1,40}$）与内容（DOCTYPE 前缀、≤2MB），杜绝路径注入。
+
 **思考型模型兼容**（llm.js/server.mjs）：三层——① /api/chat 请求默认携带 `thinking:{type:'disabled'}`（智谱系原生支持禁思考，其他 OpenAI 兼容端点忽略未知字段），探活同；② 正文为空时 callChat 回退返回 reasoning_content，交由 chatJson 的 extractJson 从思维链里抽 JSON（推理模型常在思维链中写好完整答案）；③ 管线 maxTokens 加大（3~6.5k）并保持多次修复重试；最终失败文案带换非思考模型指引。
 
 **剧本 script**（LLM 产物，必须过 `validateScript`）：

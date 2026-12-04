@@ -155,6 +155,43 @@ test('/api/chat 透传 thinking 字段到上游（思考型模型三层修复）
   assert.deepEqual(captured.payload.thinking, { type: 'disabled' });
 }));
 
+test('/api/game/write 写入游戏目录并返回 URL 与绝对路径', withServer(async (base) => {
+  const { dirname } = await import('node:path');
+  const html = '<!DOCTYPE html><html><body>game</body></html>';
+  const res = await fetch(`${base}/api/game/write`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId: 'qa-write-test', html }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.url, '/games/qa-write-test/index.html');
+  // 产物可被静态服务取回
+  const served = await fetch(`${base}/games/qa-write-test/index.html`);
+  assert.equal(served.status, 200);
+  assert.match(await served.text(), /game/);
+  assert.ok(data.dir.endsWith('qa-write-test'));
+  // 清理
+  const { rm } = await import('node:fs/promises');
+  await rm(data.dir, { recursive: true, force: true });
+  assert.ok(!dirname(data.dir).includes('..'));
+}));
+
+test('/api/game/write 拒绝路径注入与非法内容', withServer(async (base) => {
+  const bad1 = await fetch(`${base}/api/game/write`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId: '../evil', html: '<!DOCTYPE html><html></html>' }),
+  });
+  assert.equal(bad1.status, 400);
+  const bad2 = await fetch(`${base}/api/game/write`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId: 'ok-id', html: '<html>没有 DOCTYPE</html>' }),
+  });
+  assert.equal(bad2.status, 400);
+}));
+
 test('/api/probe 上游报错时带回上游 message', withServer(async (base, mock) => {
   mock(() => new Response(JSON.stringify({ error: { message: '模型不存在: foo-1' } }), { status: 400 }));
   const res = await fetch(`${base}/api/probe`, {
