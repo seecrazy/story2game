@@ -133,6 +133,8 @@ async function listGames(gamesDir) {
   for (const d of names) {
     if (!d.isDirectory() || d.name.startsWith('_') || d.name.startsWith('.')) continue;
     const dir = path.join(gamesDir, d.name);
+    // 列表与删除同一套「像戏造产物」的判定：列出来的就必须是管得到的
+    if (!(await looksLikeGame(dir))) continue;
     const entry = (await exists(path.join(dir, 'index.html'))) ? 'index.html'
       : (await exists(path.join(dir, 'build', 'web-mobile', 'index.html'))) ? 'build/web-mobile/index.html' : '';
     if (!entry) continue;
@@ -147,24 +149,48 @@ async function listGames(gamesDir) {
   return out.sort((a, b) => (b.generatedAt || b.name).localeCompare(a.generatedAt || a.name)).slice(0, 100);
 }
 
-/** URL 段安全解码：解码失败返回原文（后续按非法名拒绝） */
+/** URL 段安全解码：解码失败返回原文（后续按不存在处理） */
 function safeDecode(seg) {
   try { return decodeURIComponent(seg); } catch { return seg; }
 }
 
-/** 删除产物：只删「看起来是戏造产物」的目录（含入口页或构建报告），且路径必须落在 gamesDir 内 */
-async function deleteGame(gamesDir, name) {
+/** 把 URL 里的产物名解析成 gamesDir 下的真实目录：与 readdir 实名逐字比对。
+ *  不做二次解码、不拼路径——含 % 或特殊字符的名字只要真在目录里就能对上，穿越片段永远对不上任何 dirent。 */
+async function resolveGameDir(gamesDir, rawName) {
+  const name = safeDecode(rawName);
+  let entries;
+  try {
+    entries = await readdir(gamesDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  const hit = entries.find((d) => d.isDirectory() && d.name === name);
+  return hit ? path.join(gamesDir, hit.name) : null;
+}
+
+/** 该目录像不像戏造产物：构建报告带 generator 标记，或有入口页且带游戏程序文件 */
+async function looksLikeGame(dir) {
+  const report = path.join(dir, 'build-report.json');
+  if (await exists(report)) {
+    try {
+      const info = JSON.parse(await readFile(report, 'utf8'));
+      if (info.generator === 'story2game') return true;
+    } catch { /* 报告坏了继续看标志文件 */ }
+  }
+  return (await exists(path.join(dir, 'index.html')) || await exists(path.join(dir, 'build', 'web-mobile', 'index.html')))
+    && (await exists(path.join(dir, 'game.js')) || await exists(path.join(dir, 'kernel.js')));
+}
+
+/** 删除产物：只删 gamesDir 下实名存在、且看起来是戏造产物的目录 */
+async function deleteGame(gamesDir, rawName) {
+  const name = safeDecode(rawName);
+  // 明确非法的名字直接 400（点开头/分隔符/保留字符永远不可能是产物目录名）
   if (!name || name.startsWith('.') || name.startsWith('_') || /[\\/:*?"<>|]/.test(name)) {
     throw fail('非法的产物名', 400);
   }
-  const root = path.resolve(gamesDir);
-  const dir = safeJoin(root, name);
-  if (!dir || dir === root) throw fail('非法的产物路径', 400);
-  if (!(await exists(dir))) throw fail('产物不存在', 404);
-  const looksLikeGame = (await exists(path.join(dir, 'index.html')))
-    || (await exists(path.join(dir, 'build-report.json')))
-    || (await exists(path.join(dir, 'build', 'web-mobile', 'index.html')));
-  if (!looksLikeGame) throw fail('该目录不像戏造产物，已拒绝删除', 400);
+  const dir = await resolveGameDir(gamesDir, rawName);
+  if (!dir) throw fail('产物不存在', 404);
+  if (!(await looksLikeGame(dir))) throw fail('该目录不像戏造产物，已拒绝删除', 400);
   await rm(dir, { recursive: true });
   return dir;
 }
@@ -297,7 +323,9 @@ export function createApp(opts = {}) {
       const playDir = /^\/play\/game\/([^/]+)\/(.*)$/.exec(p);
       if (playDir && method === 'GET') {
         const root = await gamesDirOf();
-        return sendFile(res, safeJoin(root, decodeURIComponent(playDir[1]) + '/' + playDir[2]) || path.join(root, '__none__'), playHeaders(req));
+        // 产物目录用 readdir 实名比对（含 % 的名字不再被二次解码弄丢），其下文件仍走 safeJoin
+        const gameDir = await resolveGameDir(root, playDir[1]);
+        return sendFile(res, gameDir ? (safeJoin(gameDir, playDir[2]) || path.join(root, '__none__')) : path.join(root, '__none__'), playHeaders(req));
       }
 
       if (method === 'GET') return serveStatic(res, p === '/' ? '/index.html' : p);

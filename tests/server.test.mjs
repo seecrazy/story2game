@@ -349,20 +349,31 @@ test('DELETE /api/games：删除自家产物并从列表消失；非产物目录
   const stranger = path.join(gamesTmp, 'not-a-game');
   await mkdir(stranger, { recursive: true });
   await writeFile(path.join(stranger, 'readme.txt'), 'x', 'utf8');
+  // 只有 index.html、没有游戏程序文件的手写网页目录：不算戏造产物，拒绝删除
+  const webOnly = path.join(gamesTmp, 'plain-web');
+  await mkdir(webOnly, { recursive: true });
+  await writeFile(path.join(webOnly, 'index.html'), '<html></html>', 'utf8');
+  // 名字含 % 的产物（QA-01）：列出/删除/试玩都要能用
+  const pct = path.join(gamesTmp, '甲100%命中-20260101');
+  await mkdir(pct, { recursive: true });
+  await writeFile(path.join(pct, 'index.html'), '<html></html>', 'utf8');
+  await writeFile(path.join(pct, 'game.js'), '// x', 'utf8');
 
   const server = createApp({ gamesDir: gamesTmp, stateDir: stateTmp });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
-    // 列表只认产物（stranger 不出现），并带回 projectId
+    // 列表只认产物（stranger/plain-web 不出现），并带回 projectId
     const list = await (await fetch(`${base}/api/games`)).json();
-    assert.equal(list.games.length, 1);
-    assert.equal(list.games[0].projectId, 'p1');
-    assert.equal(list.games[0].projectTitle, '工案一');
+    assert.equal(list.games.filter((g) => g.name !== '甲100%命中-20260101').length, 1);
+    assert.equal(list.games.find((g) => g.name === '游戏甲-20260101').projectId, 'p1');
+    assert.equal(list.games.find((g) => g.name === '游戏甲-20260101').projectTitle, '工案一');
 
-    // 非产物目录 → 400 且原样保留
+    // 非产物目录 → 400 且原样保留（无入口页的；只有 index.html 无游戏程序的）
     assert.equal((await fetch(`${base}/api/games/not-a-game`, { method: 'DELETE' })).status, 400);
     assert.ok(await stat(stranger).then(() => true).catch(() => false), '非产物目录不能被删');
+    assert.equal((await fetch(`${base}/api/games/plain-web`, { method: 'DELETE' })).status, 400);
+    assert.ok(await stat(webOnly).then(() => true).catch(() => false), '纯网页目录不能被删');
 
     // 路径穿越 / 非法名 → 400（点开头、反斜杠、斜杠编码都按名称规则拒绝；safeJoin 兜底）
     assert.equal((await fetch(`${base}/api/games/${encodeURIComponent('.hidden')}`, { method: 'DELETE' })).status, 400);
@@ -371,6 +382,13 @@ test('DELETE /api/games：删除自家产物并从列表消失；非产物目录
 
     // 未知名 → 404
     assert.equal((await fetch(`${base}/api/games/nope`, { method: 'DELETE' })).status, 404);
+
+    // 含 % 的产物名（QA-01）：删除不再被二次解码弄丢；试玩入口页同样可达
+    const playPct = await fetch(`${base}/play/game/${encodeURIComponent('甲100%命中-20260101')}/index.html`);
+    assert.equal(playPct.status, 200, '含 % 的产物要能试玩');
+    const delPct = await fetch(`${base}/api/games/${encodeURIComponent('甲100%命中-20260101')}`, { method: 'DELETE' });
+    assert.equal(delPct.status, 200, '含 % 的产物要能删除');
+    assert.ok(!(await stat(pct).then(() => true).catch(() => false)), '含 % 产物目录应被删除');
 
     // 正常删除 → 200，目录消失，列表清空
     const del = await fetch(`${base}/api/games/${encodeURIComponent('游戏甲-20260101')}`, { method: 'DELETE' });

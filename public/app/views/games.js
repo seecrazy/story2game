@@ -24,14 +24,20 @@ export async function renderGames({ open }) {
     </div>
     <div id="games-body"><div class="spinner-wrap"><span class="spinner"></span><span class="spinner-label">读取输出目录…</span></div></div>`;
 
+  // 读取期间用户可能已切去别的页面：回来写 DOM 前先确认本页还在
+  const stillHere = () => Boolean(document.getElementById('games-body'));
+
   let data;
   try {
     data = await getJson('/api/games');
   } catch (err) {
-    document.getElementById('games-body').innerHTML =
-      `<div class="error-box">${icon('alert', 16)}<div><strong>读不到产物目录</strong><p>${esc(err.message)}</p></div></div>`;
+    if (stillHere()) {
+      document.getElementById('games-body').innerHTML =
+        `<div class="error-box">${icon('alert', 16)}<div><strong>读不到产物目录</strong><p>${esc(err.message)}</p></div></div>`;
+    }
     return;
   }
+  if (!stillHere()) return;
   const { gamesDir, games } = data;
   const body = view.querySelector('#games-body');
   view.querySelector('#games-count').textContent = games.length ? `${games.length}` : '';
