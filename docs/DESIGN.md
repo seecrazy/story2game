@@ -20,7 +20,7 @@
 ```
 浏览器 (public/, ES Modules, 无构建)
   main.js ── 路由(hash) + 首访播种示例
-  views/  ─ home / project(五步) / develop / jobs / player / settings / configurator
+  views/  ─ home / project(五步) / develop / jobs / games(产物) / player / settings / configurator
   pipeline.js ─ 解析→推荐→GDD→剧本 管线（与后台作业共用 prompts.js 的口径）
   llm.js/llm-core.js ─ callChat / extractJson / chatJson（同构调用核）
   engine/ ─ 文字原型：schema 校验 / 纯函数状态机 / 导出
@@ -62,7 +62,7 @@ OpenAI 兼容端点（默认 open.bigmodel.cn，用户可换）
 
 **玩法计划 plan**（LLM 产物，过 validatePlan）：`{ stack, stackReason, title, goal, view, perspective, stylized, controls, coreLoop, mechanics, stats, entities, win, lose, art, sessionSeconds }`；`coercePlan` 按所选栈纠正视角/画面并收紧边界（art.mood 六字段同域钳制、色值须 #RRGGBB）。
 
-**氛围 mood**（设计案美术方向 → 画面的桥）：`world.mood = { fog 雾浓度, light 光照, warm 色温, celestial 天体, mountains 远山层数, particles 氛围粒子 }`，内核解析钳制、视图渲染——3D 用一张全景背景板（天空渐变 + 天体 + 山色按雾色大气透视分层的远山剪影，周期山脊可无缝环绕）+ 参数化雾距 + 暖冷光 + 跟随玩家的粒子云 + 接地暗斑；2D 横版同口径（视差远山 + 雾柱边界 + 粒子）；HUD 主题色由 palette 派生（CSS 变量注入）。规划提示词要求 art 的 hex 取自设计案 artDirection.palette、mood 按美术方向填写（水墨云雾→高 fog 等）；写码规则要求 world.palette/world.mood 照 art 落地。旧游戏无 mood 时走缺省氛围，不回归。Cocos 视图本期未接 mood（画面接近旧版 Web，注册表 fit 已如实标注）。
+**氛围 mood**（设计案美术方向 → 画面的桥）：`world.mood = { fog 雾浓度, light 光照, warm 色温, celestial 天体, mountains 远山层数, particles 氛围粒子 }`，内核解析钳制、视图渲染——3D 用一张全景背景板（天空渐变 + 天体 + 山色按雾色大气透视分层的远山剪影，周期山脊可无缝环绕）+ 参数化雾距 + 暖冷光 + 跟随玩家的粒子云 + 接地暗斑；2D 横版同口径（视差远山 + 雾柱边界 + 粒子）；HUD 主题色由 palette 派生（CSS 变量注入）。**运行时可改**：游戏代码改 `ctx.world.mood`（逐字段或整体替换都行），视图 `syncMood` 每帧做 0.01 量化对比，变了就重应用雾距/粒子/背景板/光色（`normalizeMood` 从内核导出，运行时写入同样钳制）——「恐怖与治愈交替」靠它：妖现 fog↑ light↓，治愈 warm↑ 换花瓣；天空/地面亮度吃 `light`、地平线色吃 `warm`，两个相位的画面差异主要读自这条带。**背景板以相机可见性为约束布局**：天体方位按视角映射到相机实际朝向（tp/fp 相机永远朝 +z，画在别处永不可见）；天空元素画在低空带（tp 俯视取景只见地平线上 ~12°），tp 俯角相应收敛。规划提示词要求 art 的 hex 取自设计案 artDirection.palette、mood 按美术方向填写（水墨云雾→高 fog 等）；写码规则要求 world.palette/world.mood 照 art 落地且氛围随剧情切换（不要整局一个氛围）；无头 harness 断言生成代码的 palette/mood 与 plan.art 一致（缺失判不过、偏离记警告）。旧游戏无 mood 时走缺省氛围，不回归。Cocos 视图本期未接 mood（画面接近旧版 Web，注册表 fit 已如实标注）。
 
 **选型配置器 genreProfile / 剧本 script / 存档 save**：同前（11 维配置器、schema 校验、结局图鉴、不可变状态机）。
 
@@ -82,6 +82,8 @@ OpenAI 兼容端点（默认 open.bigmodel.cn，用户可换）
 | 本地网关而非浏览器直连 LLM | 上游普遍无 CORS 头；密钥经内存转发不落盘；探活能统一读响应体 |
 | 校验驱动的修复重试（chatJson） | LLM 输出不可信；错误清单回传模型自动修，比静默降级诚实 |
 | 美术方向由视图层承载（mood 词汇），不靠 LLM 画贴图 | LLM 只声明意图（六个氛围参数 + 色板），渲染由确定性代码执行——同一词汇水墨/治愈/科技通吃，产物稳定不翻车 |
+| mood 运行时可切换（syncMood 每帧量化对比） | 「恐怖与治愈交替」「氛围节奏」是设计案的核心要求，静态氛围表达不了；量化对比避免渐变动画每帧重绘背景板 |
+| 背景板元素以相机可见性为约束（方位映射 + 低空带布局） | 天体曾画在相机背后、天空元素画在俯视取景外——画了但看不见等于没画；视图美术必须对着相机参数布局，走查要用纯色探针 + UV 解剖 + 页内投影复算取证 |
 | 首访播种两部完整示例 | 无 Key 首访不是死白屏；示例数据结构与 LLM 产物完全同构 |
 | 无构建、零 npm 依赖 | 工具类小体量产品，安装即用；node --test 覆盖核心 |
 | tools/node shim（ELECTRON_RUN_AS_NODE） | 本机无独立 Node 时借用 ZCode 的 Electron Node，测试/服务不断档 |
