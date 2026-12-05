@@ -99,7 +99,8 @@ async function removeGame(g, rerender) {
   try {
     await getJson(`/api/games/${encodeURIComponent(g.name)}`, { method: 'DELETE' });
     toast('产物已删除');
-    rerender();
+    // 大目录（如 Cocos 产物）删除耗时数秒，期间用户可能已切走：别把人拉回来
+    if (document.getElementById('games-body')) rerender();
   } catch (err) {
     toast(`删除失败：${err.message}`);
   }

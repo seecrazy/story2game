@@ -154,10 +154,10 @@ function safeDecode(seg) {
   try { return decodeURIComponent(seg); } catch { return seg; }
 }
 
-/** 把 URL 里的产物名解析成 gamesDir 下的真实目录：与 readdir 实名逐字比对。
- *  不做二次解码、不拼路径——含 % 或特殊字符的名字只要真在目录里就能对上，穿越片段永远对不上任何 dirent。 */
-async function resolveGameDir(gamesDir, rawName) {
-  const name = safeDecode(rawName);
+/** 把产物名解析成 gamesDir 下的真实目录：与 readdir 实名逐字比对。
+ *  入参必须是「已解码一次」的名字（URL 边界处解码，这里绝不再解码）——
+ *  含 % 的字面名能对上，含 %XX 序列的名字不会二次展开去错靶兄弟目录，穿越片段永远对不上 dirent。 */
+async function resolveGameDir(gamesDir, name) {
   let entries;
   try {
     entries = await readdir(gamesDir, { withFileTypes: true });
@@ -181,14 +181,14 @@ async function looksLikeGame(dir) {
     && (await exists(path.join(dir, 'game.js')) || await exists(path.join(dir, 'kernel.js')));
 }
 
-/** 删除产物：只删 gamesDir 下实名存在、且看起来是戏造产物的目录 */
-async function deleteGame(gamesDir, rawName) {
-  const name = safeDecode(rawName);
+/** 删除产物：只删 gamesDir 下实名存在、且看起来是戏造产物的目录。
+ *  name 由路由层解码一次后传入——本函数与 resolveGameDir 都不再解码，杜绝多重展开错靶。 */
+async function deleteGame(gamesDir, name) {
   // 明确非法的名字直接 400（点开头/分隔符/保留字符永远不可能是产物目录名）
   if (!name || name.startsWith('.') || name.startsWith('_') || /[\\/:*?"<>|]/.test(name)) {
     throw fail('非法的产物名', 400);
   }
-  const dir = await resolveGameDir(gamesDir, rawName);
+  const dir = await resolveGameDir(gamesDir, name);
   if (!dir) throw fail('产物不存在', 404);
   if (!(await looksLikeGame(dir))) throw fail('该目录不像戏造产物，已拒绝删除', 400);
   await rm(dir, { recursive: true });
@@ -324,7 +324,7 @@ export function createApp(opts = {}) {
       if (playDir && method === 'GET') {
         const root = await gamesDirOf();
         // 产物目录用 readdir 实名比对（含 % 的名字不再被二次解码弄丢），其下文件仍走 safeJoin
-        const gameDir = await resolveGameDir(root, playDir[1]);
+        const gameDir = await resolveGameDir(root, safeDecode(playDir[1]));
         return sendFile(res, gameDir ? (safeJoin(gameDir, playDir[2]) || path.join(root, '__none__')) : path.join(root, '__none__'), playHeaders(req));
       }
 

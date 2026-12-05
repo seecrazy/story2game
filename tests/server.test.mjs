@@ -383,12 +383,30 @@ test('DELETE /api/games：删除自家产物并从列表消失；非产物目录
     // 未知名 → 404
     assert.equal((await fetch(`${base}/api/games/nope`, { method: 'DELETE' })).status, 404);
 
-    // 含 % 的产物名（QA-01）：删除不再被二次解码弄丢；试玩入口页同样可达
+    // 含 % 的产物名（QA-01/QA-05）：整链只解码一次——非法十六进制与合法 %XX 序列都要能删、能玩
     const playPct = await fetch(`${base}/play/game/${encodeURIComponent('甲100%命中-20260101')}/index.html`);
     assert.equal(playPct.status, 200, '含 % 的产物要能试玩');
     const delPct = await fetch(`${base}/api/games/${encodeURIComponent('甲100%命中-20260101')}`, { method: 'DELETE' });
     assert.equal(delPct.status, 200, '含 % 的产物要能删除');
     assert.ok(!(await stat(pct).then(() => true).catch(() => false)), '含 % 产物目录应被删除');
+
+    // 字面 %25/%20 名 + 解码兄弟目录并存：必须删中字面名，绝不错靶（QA-05 的错靶删除回归）
+    const lit = path.join(gamesTmp, 'lit%25name');
+    const enc = path.join(gamesTmp, 'pair%20x');
+    const dec = path.join(gamesTmp, 'pair x');
+    for (const d of [lit, enc, dec]) {
+      await mkdir(d, { recursive: true });
+      await writeFile(path.join(d, 'index.html'), '<html></html>', 'utf8');
+      await writeFile(path.join(d, 'game.js'), '// x', 'utf8');
+    }
+    const delLit = await fetch(`${base}/api/games/${encodeURIComponent('lit%25name')}`, { method: 'DELETE' });
+    assert.equal(delLit.status, 200, '字面 %25 名要能删除');
+    assert.ok(!(await stat(lit).then(() => true).catch(() => false)), '字面 %25 目录应被删除');
+    const delEnc = await fetch(`${base}/api/games/${encodeURIComponent('pair%20x')}`, { method: 'DELETE' });
+    assert.equal(delEnc.status, 200, '字面 %20 名要能删除');
+    assert.ok(!(await stat(enc).then(() => true).catch(() => false)), '删的必须是字面 %20 目录');
+    assert.ok(await stat(dec).then(() => true).catch(() => false), '解码同名兄弟目录（pair x）绝不能被错删');
+    await rm(dec, { recursive: true, force: true });
 
     // 正常删除 → 200，目录消失，列表清空
     const del = await fetch(`${base}/api/games/${encodeURIComponent('游戏甲-20260101')}`, { method: 'DELETE' });
