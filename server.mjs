@@ -3,7 +3,7 @@
 //       + 环境检测（技术栈可用性，含 Cocos Creator）+ 链接抓取 + 生成产物的试玩。
 // 零依赖，Node >= 18（内置 fetch / http / vm）。
 import http from 'node:http';
-import { readFile, stat, readdir } from 'node:fs/promises';
+import { readFile, stat, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { callUpstream, resolveLlm, probeLlm, redact } from './server/llm.mjs';
@@ -138,9 +138,35 @@ async function listGames(gamesDir) {
     if (!entry) continue;
     let info = {};
     try { info = JSON.parse(await readFile(path.join(dir, 'build-report.json'), 'utf8')); } catch { /* 没有报告 */ }
-    out.push({ name: d.name, dir, entry, title: info.plan?.title || d.name, stack: info.stack || '', kind: info.kind || '', generatedAt: info.generatedAt || '', testPassed: Boolean(info.test?.pass) });
+    out.push({
+      name: d.name, dir, entry, title: info.plan?.title || d.name, stack: info.stack || '', kind: info.kind || '',
+      generatedAt: info.generatedAt || '', testPassed: Boolean(info.test?.pass),
+      projectId: info.projectId || '', projectTitle: info.projectTitle || '',
+    });
   }
   return out.sort((a, b) => (b.generatedAt || b.name).localeCompare(a.generatedAt || a.name)).slice(0, 100);
+}
+
+/** URL 段安全解码：解码失败返回原文（后续按非法名拒绝） */
+function safeDecode(seg) {
+  try { return decodeURIComponent(seg); } catch { return seg; }
+}
+
+/** 删除产物：只删「看起来是戏造产物」的目录（含入口页或构建报告），且路径必须落在 gamesDir 内 */
+async function deleteGame(gamesDir, name) {
+  if (!name || name.startsWith('.') || name.startsWith('_') || /[\\/:*?"<>|]/.test(name)) {
+    throw fail('非法的产物名', 400);
+  }
+  const root = path.resolve(gamesDir);
+  const dir = safeJoin(root, name);
+  if (!dir || dir === root) throw fail('非法的产物路径', 400);
+  if (!(await exists(dir))) throw fail('产物不存在', 404);
+  const looksLikeGame = (await exists(path.join(dir, 'index.html')))
+    || (await exists(path.join(dir, 'build-report.json')))
+    || (await exists(path.join(dir, 'build', 'web-mobile', 'index.html')));
+  if (!looksLikeGame) throw fail('该目录不像戏造产物，已拒绝删除', 400);
+  await rm(dir, { recursive: true });
+  return dir;
 }
 
 async function exists(p) {
@@ -254,6 +280,12 @@ export function createApp(opts = {}) {
 
       // ---- 产物目录 ----
       if (method === 'GET' && p === '/api/games') return sendJson(res, 200, { gamesDir: await gamesDirOf(), games: await listGames(await gamesDirOf()) });
+      const delGame = /^\/api\/games\/([^/]+)$/.exec(p);
+      if (delGame && method === 'DELETE') {
+        const name = safeDecode(delGame[1]);
+        const dir = await deleteGame(await gamesDirOf(), name);
+        return sendJson(res, 200, { ok: true, name, dir });
+      }
 
       // ---- 试玩：作业产物 / 目录里的历史产物 ----
       const playJob = /^\/play\/by-job\/([\w-]+)\/(.*)$/.exec(p);

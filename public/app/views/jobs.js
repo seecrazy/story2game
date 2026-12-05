@@ -150,6 +150,7 @@ export function renderJobDetail(id, { open }) {
           <div class="job-actions">
             <button class="btn primary" id="btn-play">${icon('play', 15)} 试玩</button>
             <a class="btn ghost" href="${esc(playUrl(j))}" target="_blank" rel="noopener">新标签页打开 ${icon('arrowRight', 13)}</a>
+            ${project ? `<a class="btn ghost" href="#/p/${esc(project.id)}/5" title="按当前工案与设计重新生成，输出到新版本目录，不影响这个产物">${icon('sparkle', 13)} 按工案重新开发</a>` : ''}
           </div>
           <dl class="job-kv">
             <dt>输出目录</dt><dd><code>${esc(r.outDir)}</code><button class="link-btn" id="btn-copy" title="复制路径">${icon('copy', 13)} 复制</button></dd>

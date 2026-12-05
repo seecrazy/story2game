@@ -2,6 +2,7 @@
 import { renderHome } from './views/home.js';
 import { renderProject } from './views/project.js';
 import { renderJobs, renderJobDetail } from './views/jobs.js';
+import { renderGames } from './views/games.js';
 import { settingsModal } from './views/settings.js';
 import { icon } from './icons.js';
 import { loadProjects, saveProjects } from './store.js';
@@ -50,6 +51,7 @@ function parseHash() {
   const j = location.hash.match(/^#\/job\/([\w-]+)/);
   if (j) return { name: 'job', id: j[1] };
   if (/^#\/jobs/.test(location.hash)) return { name: 'jobs' };
+  if (/^#\/games/.test(location.hash)) return { name: 'games' };
   return { name: 'home' };
 }
 
@@ -61,6 +63,7 @@ function rerender() {
   if (route.name === 'project') renderProject(route.id, route.step, { open, rerender });
   else if (route.name === 'job') renderJobDetail(route.id, { open, rerender });
   else if (route.name === 'jobs') renderJobs({ open });
+  else if (route.name === 'games') renderGames({ open });
   else renderHome({ open });
 }
 

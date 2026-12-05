@@ -25,7 +25,7 @@ const tmp = async (prefix) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
   return { dir, cleanup: () => rmRetry(dir) };
 };
-const project = { title: '三打白骨精', sourceType: 'novel', chosenType: '动作 · 识破', references: [{ name: '哈迪斯' }] };
+const project = { id: 'p-baigujing', title: '三打白骨精', sourceType: 'novel', chosenType: '动作 · 识破', references: [{ name: '哈迪斯' }] };
 const plan = {
   title: '火眼·拾妖', goal: '收集灵珠', perspective: 'top-down', view: '2d', controls: ['WASD 移动'], mechanics: ['m'], win: 'w', lose: 'l',
 };
@@ -61,6 +61,8 @@ test('packageWeb：Web 3D 产物齐全，index.html 能自举，报告写明技�
     assert.equal(info.stackReason, '模型选择：立体场景表现力最好');
     assert.equal(info.test.pass, true);
     assert.equal(info.attempts, 2);
+    assert.equal(info.projectId, 'p-baigujing');   // 产物页「重新开发」靠它回链工案
+    assert.equal(info.projectTitle, '三打白骨精');
     assert.match(await readFile(path.join(dir, 'README.md'), 'utf8'), /经过 2 轮「测试 → 修复」/);
     assert.match(await readFile(path.join(dir, 'GAME-DESIGN.md'), 'utf8'), /《哈迪斯》/);
   } finally {

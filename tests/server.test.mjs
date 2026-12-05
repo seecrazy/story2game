@@ -329,3 +329,59 @@ test('/api/probe 思维链以孤立代理对结尾时不产生坏字符（码点
   assert.equal(data.reply.length, 120);
   assert.ok(!/[\uD800-\uDBFF]$/.test(data.reply), '末尾不能是孤立高位代理对');
 }));
+
+// ---------- 产物删除（隔离的临时输出目录，不碰真实产物） ----------
+
+test('DELETE /api/games：删除自家产物并从列表消失；非产物目录 / 穿越 / 未知名被拒', async () => {
+  const { mkdtemp, mkdir, writeFile, rm, stat } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const gamesTmp = await mkdtemp(path.join(os.tmpdir(), 's2g-games-'));
+  const stateTmp = await mkdtemp(path.join(os.tmpdir(), 's2g-state-'));
+  // 一个像样的产物：入口页 + 构建报告（含 projectId，供产物页「重新开发」回链）
+  const g1 = path.join(gamesTmp, '游戏甲-20260101');
+  await mkdir(g1, { recursive: true });
+  await writeFile(path.join(g1, 'index.html'), '<html></html>', 'utf8');
+  await writeFile(path.join(g1, 'build-report.json'), JSON.stringify({
+    generator: 'story2game', generatedAt: '2026-01-01T00:00:00.000Z', projectId: 'p1', projectTitle: '工案一',
+    plan: { title: '游戏甲' }, test: { pass: true },
+  }), 'utf8');
+  // 一个不像产物的目录：没有入口页也没有报告
+  const stranger = path.join(gamesTmp, 'not-a-game');
+  await mkdir(stranger, { recursive: true });
+  await writeFile(path.join(stranger, 'readme.txt'), 'x', 'utf8');
+
+  const server = createApp({ gamesDir: gamesTmp, stateDir: stateTmp });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    // 列表只认产物（stranger 不出现），并带回 projectId
+    const list = await (await fetch(`${base}/api/games`)).json();
+    assert.equal(list.games.length, 1);
+    assert.equal(list.games[0].projectId, 'p1');
+    assert.equal(list.games[0].projectTitle, '工案一');
+
+    // 非产物目录 → 400 且原样保留
+    assert.equal((await fetch(`${base}/api/games/not-a-game`, { method: 'DELETE' })).status, 400);
+    assert.ok(await stat(stranger).then(() => true).catch(() => false), '非产物目录不能被删');
+
+    // 路径穿越 / 非法名 → 400（点开头、反斜杠、斜杠编码都按名称规则拒绝；safeJoin 兜底）
+    assert.equal((await fetch(`${base}/api/games/${encodeURIComponent('.hidden')}`, { method: 'DELETE' })).status, 400);
+    assert.equal((await fetch(`${base}/api/games/${encodeURIComponent('a\\b')}`, { method: 'DELETE' })).status, 400);
+    assert.equal((await fetch(`${base}/api/games/${encodeURIComponent('../server.mjs')}`, { method: 'DELETE' })).status, 400);
+
+    // 未知名 → 404
+    assert.equal((await fetch(`${base}/api/games/nope`, { method: 'DELETE' })).status, 404);
+
+    // 正常删除 → 200，目录消失，列表清空
+    const del = await fetch(`${base}/api/games/${encodeURIComponent('游戏甲-20260101')}`, { method: 'DELETE' });
+    assert.equal(del.status, 200);
+    assert.equal((await del.json()).name, '游戏甲-20260101');
+    assert.ok(!(await stat(g1).then(() => true).catch(() => false)), '产物目录应被删除');
+    const list2 = await (await fetch(`${base}/api/games`)).json();
+    assert.equal(list2.games.length, 0);
+  } finally {
+    server.close();
+    await rm(gamesTmp, { recursive: true, force: true });
+    await rm(stateTmp, { recursive: true, force: true });
+  }
+});

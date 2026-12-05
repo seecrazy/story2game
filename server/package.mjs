@@ -34,6 +34,7 @@ async function writeDocs(dir, { kind, project, plan, stackName, stackReason, sou
   await writeFile(path.join(dir, 'README.md'), readme, 'utf8');
   await writeFile(path.join(dir, 'build-report.json'), JSON.stringify({
     generator: 'story2game', generatedAt: new Date().toISOString(), kind, stack: stackName, stackReason: stackReason || '',
+    projectId: project?.id || '', projectTitle: project?.title || '',
     plan, attempts, test: testReport, build: build || null,
   }, null, 2), 'utf8');
 }
