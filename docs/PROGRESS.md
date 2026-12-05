@@ -2,7 +2,15 @@
 
 更新时间：2026-12-05
 
-## 已完成（本轮：设计案美术方向 → 生成画面贯通，ABoost 打磨）
+## 已完成（本轮：产物管理闭环 —— 删除 / 重新开发 / 产物页，ABoost 打磨）
+
+- [x] **产物页 `#/games`**（顶栏「产物」入口，`views/games.js`）：输出目录产物列表（标题/技术栈/生成时间/测试态）、试玩 modal iframe、按工案重新开发、删除（confirmBox danger 二次确认）；空态指引；页面明示「想改某一版直接编辑该目录下 game.js（README 有说明）」。
+- [x] **`DELETE /api/games/<name>`**（server.mjs）：名称白名单（拒点开头/分隔符/非法字符）+ safeJoin 目录边界 + 只删「含 index.html / build-report.json / build/web-mobile/index.html」的目录；穿越与非法名 400、不存在 404、非产物目录拒绝；隔离临时目录的完整用例。
+- [x] **重新开发显性化**：build-report.json 新增 `projectId/projectTitle`（package.mjs），/api/games 带回；产物行（工案仍存在时）与完成作业详情均有「按工案重新开发」入口跳工案第五步，文案明示「生成新版本目录，不影响已有产物」；旧产物无 projectId / 跨浏览器工案缺失时按钮优雅隐藏。
+- [x] **实机走查**：真实产物两件 + 临时产物一件（带 projectId 验证回链）列表正确；删除闭环（确认框→磁盘目录消失→列表刷新+toast）；任务详情按钮与 title 语义；走查注入数据测后清理。
+- [x] **测试 120/120**（+1：DELETE 全路径；package projectId 断言）。
+
+## 已完成（前轮：设计案美术方向 → 生成画面贯通，ABoost 打磨）
 
 - [x] **断点诊断**：设计案 artDirection 写得好（水墨云雾/和风配色/柔光），但渲染层没有承载词汇——旧产物是「网格地面 + 灰圆锥占位山 + 白平光」的程序员原型观感（Before 截图留证）。
 - [x] **氛围词汇 world.mood**（`kernel.js`）：`{ fog, light, warm, celestial, mountains, particles }` 六字段解析钳制；旧游戏无 mood 走缺省（fog .45 / 山 2 层 / motes），不回归。
