@@ -397,6 +397,50 @@ export function testGame(code, { stack = 'web-3d', plan = null, seed = 20241204 
   shape.forEach((s) => add(errors, s));
   if (shape.length) return finish();
 
+  // 美术落实（plan 带规整后的 art 时）：生成代码的 world.palette / world.mood 要照计划落地——
+  // 缺失即失败（CODE_RULES 第 9 条），色值/氛围偏离记警告进报告（小改是取舍，丢方向是问题）
+  if (plan && plan.art) {
+    const art = plan.art;
+    const pal = world.palette && typeof world.palette === 'object' ? world.palette : null;
+    const mo = world.mood && typeof world.mood === 'object' ? world.mood : null;
+    const miss = [];
+    if (!pal) miss.push('world.palette 未声明（照计划 art 的 hex 逐键设置）');
+    if (!mo) miss.push('world.mood 未声明（照计划 art.mood 六字段填写）');
+    const devs = [];
+    const hexKeys = Object.keys(art).filter((k) => k !== 'mood' && k !== 'notes');
+    if (pal) {
+      for (const k of hexKeys) {
+        const got = String(pal[k] ?? '').trim().toLowerCase();
+        const want = String(art[k]).toLowerCase();
+        if (!got) devs.push(`palette.${k} 未设置（计划是 ${art[k]}，不设会用内核默认色）`);
+        else if (!/^#[0-9a-f]{6}$/.test(got)) devs.push(`palette.${k} 的 "${pal[k]}" 不是 #RRGGBB，会被内核回落默认色`);
+        else if (got !== want) devs.push(`palette.${k} 是 "${pal[k]}"，计划 art 是 "${art[k]}"`);
+      }
+    }
+    if (mo) {
+      const want = art.mood || {};
+      for (const f of ['fog', 'light', 'warm']) {
+        if (mo[f] == null || mo[f] === '') devs.push(`mood.${f} 未设置（计划是 ${want[f]}，不设按内核默认渲染）`);
+        else if (Math.abs(Number(mo[f]) - Number(want[f])) > 0.15) devs.push(`mood.${f} 是 ${mo[f]}，计划是 ${want[f]}`);
+      }
+      if (mo.mountains == null || mo.mountains === '') devs.push(`mood.mountains 未设置（计划是 ${want.mountains}）`);
+      else if (Math.abs(Number(mo.mountains) - Number(want.mountains)) >= 1) devs.push(`mood.mountains 是 ${mo.mountains}，计划是 ${want.mountains}`);
+      for (const f of ['celestial', 'particles']) {
+        if (String(mo[f] ?? '') !== String(want[f])) devs.push(`mood.${f} 是 "${mo[f] ?? ''}"，计划是 "${want[f]}"`);
+      }
+    }
+    const hit = hexKeys.filter((k) => String(pal?.[k] ?? '').trim().toLowerCase() === String(art[k]).toLowerCase()).length;
+    checks.push({
+      id: 'art',
+      ok: miss.length === 0,
+      note: miss.join('；') || (devs.length
+        ? `与计划 art 偏离 ${devs.length} 处（见警告）`
+        : `palette ${hit}/${hexKeys.length} 键与计划一致 · mood 六字段一致`),
+    });
+    miss.forEach((m) => add(errors, `美术未落实：${m}`));
+    devs.forEach((d) => add(warnings, `美术偏离计划：${d}`));
+  }
+
   // 三局：挂机 / 主动游玩 / 乱按
   const runs = [
     ['afk', '挂机 6 秒', 6],

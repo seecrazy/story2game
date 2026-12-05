@@ -79,6 +79,63 @@ test('技术栈约束：Web 2D 下 view 必须是 2d、视角只能是俯视或�
   assert.match(bad.errors.join('\n'), /perspective 必须为 "top-down" 或 "side"/);
 });
 
+test('美术落实：world.palette / world.mood 照 plan.art 一致时通过，记一项 art 检查', () => {
+  const ART = {
+    sky: '#F5EFE0', fog: '#2E4057', ground: '#7FA98C', player: '#E8C86A', enemy: '#D94F4F', accent: '#D94F4F',
+    mood: { fog: 0.75, light: 0.65, warm: 0.6, celestial: 'moon', mountains: 4, particles: 'motes' },
+  };
+  const src = `globalThis.GAME = {
+  meta: { title: '测试', goal: '目标', controls: ['WASD 移动'], perspective: 'tp', view: '3d' },
+  world: {
+    perspective: 'tp', view: '3d',
+    palette: { sky: '#f5efe0', fog: '#2E4057', ground: '#7FA98C', player: '#E8C86A', enemy: '#D94F4F', accent: '#D94F4F' },
+    mood: { fog: 0.75, light: 0.65, warm: 0.6, celestial: 'moon', mountains: 4, particles: 'motes' },
+  },
+  update: function (ctx, dt) { ctx.player.x = 0; },
+};`;
+  const r = testGame(src, { plan: { ...PLAN, art: ART } });
+  assert.equal(r.pass, true, r.summary);
+  const art = r.checks.find((c) => c.id === 'art');
+  assert.ok(art.ok, art.note);
+  assert.match(art.note, /6\/6 键与计划一致/);
+  assert.equal(r.warnings.filter((w) => w.startsWith('美术')).length, 0);
+  // 大小写不敏感：#f5efe0 与 #F5EFE0 视为一致
+});
+
+test('美术落实：缺 world.palette / world.mood 直接不过，错误里带改法', () => {
+  const ART = { sky: '#F5EFE0', mood: { fog: 0.75, light: 0.65, warm: 0.6, celestial: 'moon', mountains: 4, particles: 'motes' } };
+  const r = testGame(game('ctx.player.x = 0;'), { plan: { ...PLAN, art: ART } });
+  assert.equal(r.pass, false);
+  assert.match(r.errors.join('\n'), /美术未落实：world\.palette 未声明/);
+  assert.match(r.errors.join('\n'), /美术未落实：world\.mood 未声明/);
+  assert.equal(r.checks.find((c) => c.id === 'art').ok, false);
+});
+
+test('美术落实：hex 偏离 / mood 超容差 / 漏键记警告不拦合格，容差内漂移不报', () => {
+  const ART = {
+    sky: '#F5EFE0', fog: '#2E4057', ground: '#7FA98C', player: '#E8C86A', enemy: '#D94F4F', accent: '#D94F4F',
+    mood: { fog: 0.75, light: 0.65, warm: 0.6, celestial: 'moon', mountains: 4, particles: 'motes' },
+  };
+  const src = `globalThis.GAME = {
+  meta: { title: '测试', goal: '目标', controls: ['WASD 移动'], perspective: 'tp', view: '3d' },
+  world: {
+    perspective: 'tp', view: '3d',
+    palette: { sky: '#F5EFE0', fog: '#123456', player: '#E8C86A', enemy: '#D94F4F', accent: '#D94F4F' },
+    mood: { fog: 0.8, light: 0.65, warm: 0.9, celestial: 'sun', mountains: 4, particles: 'motes' },
+  },
+  update: function (ctx, dt) { ctx.player.x = 0; },
+};`;
+  const r = testGame(src, { plan: { ...PLAN, art: ART } });
+  assert.equal(r.pass, true, r.summary);
+  const w = r.warnings.join('\n');
+  assert.match(w, /palette\.fog 是 "#123456"，计划 art 是 "#2E4057"/);
+  assert.match(w, /palette\.ground 未设置/);
+  assert.match(w, /mood\.warm 是 0\.9，计划是 0\.6/);
+  assert.match(w, /mood\.celestial 是 "sun"，计划是 "moon"/);
+  assert.doesNotMatch(w, /mood\.fog/, 'fog 0.8 对 0.75 在容差内，不应告警');
+  assert.match(r.checks.find((c) => c.id === 'art').note, /偏离 4 处/);
+});
+
 test('extractCode：容忍围栏与前后解释；多段代码取最长的一段', () => {
   assert.equal(extractCode('```js\nvar a = 1;\n```'), 'var a = 1;');
   assert.equal(extractCode('好的，如下：\n```javascript\nvar answer = 42;\n```\n希望有帮助'), 'var answer = 42;');
