@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import url from 'node:url';
+import fs from 'node:fs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 await import(url.pathToFileURL(path.join(here, '..', 'public', 'app', 'kernel', 'kernel.js')).href);
@@ -79,6 +80,22 @@ test('mood 两层同口径：prompts.coerceMood 与内核 normalizeMood 对同�
     const fromPlan = coercePlan({ title: 't', goal: 'g', controls: ['a'], mechanics: ['a', 'b'], win: 'w', lose: 'l', art: { mood } }).art.mood;
     const fromKernel = S2G.createSim({ ...Game, world: { mood } }).state.world.mood;
     assert.deepEqual({ ...fromKernel }, fromPlan, `口径漂移：${JSON.stringify(mood)}`);
+  }
+});
+
+test('运行时氛围切换：S2G.normalizeMood 已导出（视图层热切换用它钳制运行时写入），坏值不炸', () => {
+  assert.equal(typeof S2G.normalizeMood, 'function', '视图层每帧对 world.mood 做规整，必须从内核导出');
+  const m = S2G.normalizeMood({ fog: 2, light: '暗', warm: null, celestial: 'ufo', mountains: 7, particles: 'ash' });
+  assert.deepEqual({ ...m }, { fog: 1, light: 0.7, warm: 0.5, celestial: 'none', mountains: 4, particles: 'motes' });
+  assert.deepEqual({ ...S2G.normalizeMood(null) }, { ...S2G.normalizeMood({}) }, 'null/空对象给同一套默认氛围');
+});
+
+test('运行时氛围切换：两个视图都带 syncMood 每帧对比（改 ctx.world.mood 画面实时跟随的契约）', () => {
+  for (const file of ['view-3d.js', 'view-2d.js']) {
+    const src = fs.readFileSync(path.join(here, '..', 'public', 'app', 'kernel', file), 'utf8');
+    assert.match(src, /function syncMood\(\)/, `${file} 要有 syncMood`);
+    assert.match(src, /S2G\.normalizeMood\(world\.mood\)/, `${file} 运行时读取要经 normalizeMood 钳制`);
+    assert.match(src, /render\(s, fxList\)\s*\{\s*syncMood\(\);/, `${file} 的 render 每帧先 syncMood`);
   }
 });
 

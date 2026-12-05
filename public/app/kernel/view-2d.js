@@ -11,6 +11,8 @@
     if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)];
     var s = /^#([0-9a-f]{3})$/i.exec(String(hex || ''));                   // 3 位展开
     if (s) return [parseInt(s[1][0] + s[1][0], 16), parseInt(s[1][1] + s[1][1], 16), parseInt(s[1][2] + s[1][2], 16)];
+    var r = /^rgb\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})\)$/.exec(String(hex || ''));   // rgb() 串（shade/mix 的返回值）
+    if (r) return [+r[1], +r[2], +r[3]];
     return [136, 136, 136];
   }
   function css(r, g, b) { return 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(b) + ')'; }
@@ -48,7 +50,7 @@
   S2G.createView2D = function (opts) {
     var world = opts.world, container = opts.container;
     var P = opts.state.palette;
-    var M = world.mood || { fog: 0.45, light: 0.7, warm: 0.5, celestial: 'none', mountains: 2, particles: 'motes' };
+    var M = S2G.normalizeMood(world.mood);
     var side = world.perspective === 'side';
     var pixel = world.stylized === 'voxel';
     var SCALE = pixel ? 3 : 1;          // 像素风：低分辨率内部分辨率 + 放大
@@ -155,9 +157,10 @@
     function drawBackground(s) {
       var grad = g.createLinearGradient(0, 0, 0, canvas.height);
       if (side) {
-        // 横版：天空 → 地平线 → 雾，远山与天体画在其上
-        grad.addColorStop(0, P.sky);
-        grad.addColorStop(0.62, mix(P.fog, P.sky, 0.3));
+        // 横版：天空 → 地平线 → 雾，远山与天体画在其上。天空亮度吃 mood.light（与 3D 背景板同口径）
+        var skyTop = shade(P.sky, 0.5 + 0.5 * M.light);
+        grad.addColorStop(0, skyTop);
+        grad.addColorStop(0.62, mix(P.fog, skyTop, 0.3));
         grad.addColorStop(1, P.fog);
         g.fillStyle = grad;
         g.fillRect(0, 0, canvas.width, canvas.height);
@@ -173,8 +176,8 @@
           g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
         }
         drawMountains();
-        // 地面向天色收两成、与背景的交界叠一条向上渐隐的雾——不再硬切
-        var groundTint = mix(P.ground, P.sky, 0.18);
+        // 地面向天色收两成、与背景的交界叠一条向上渐隐的雾——不再硬切；地面亮度同吃 light
+        var groundTint = mix(shade(P.ground, 0.5 + 0.5 * M.light), P.fog, 0.18);
         g.fillStyle = groundTint;
         g.fillRect(0, groundY(), canvas.width, canvas.height - groundY() + 2);
         g.fillStyle = darker(P.ground);   // 表层土：一条略深的边，勾出地平线
@@ -326,7 +329,25 @@
     buildRidges();
     buildDots();
 
+    // ---------- 运行时氛围切换（与 view-3d 同口径）：游戏改 ctx.world.mood，画面实时跟随 ----------
+    // 天体 / 色温罩光 / 墨色每帧读 M 自动生效；远山层数与粒子气质是构建物，变了重建。
+    function moodKeyOf(m) {
+      return Math.round(m.fog * 100) + '|' + Math.round(m.light * 100) + '|' + Math.round(m.warm * 100)
+        + '|' + m.celestial + '|' + m.mountains + '|' + m.particles;
+    }
+    var moodKey = moodKeyOf(M);
+    function syncMood() {
+      var src = S2G.normalizeMood(world.mood);   // 运行时写入也钳制：坏值不炸渲染
+      var key = moodKeyOf(src);
+      if (key === moodKey) return;
+      moodKey = key;
+      M = src;
+      buildRidges();
+      buildDots();
+    }
+
     function render(s, fxList) {
+      syncMood();
       var p = s.player;
       if (p) { cam.x = p.x; cam.z = p.z; cam.y = Math.max(0, (p.y || 0) - 3); } else { cam.x = 0; cam.z = 0; cam.y = 0; }
       g.imageSmoothingEnabled = !pixel;

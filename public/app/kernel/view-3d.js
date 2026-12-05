@@ -13,6 +13,8 @@
     if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)];
     var s = /^#([0-9a-f]{3})$/i.exec(String(hex || ''));                   // 3 位展开
     if (s) return [parseInt(s[1][0] + s[1][0], 16), parseInt(s[1][1] + s[1][1], 16), parseInt(s[1][2] + s[1][2], 16)];
+    var r = /^rgb\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})\)$/.exec(String(hex || ''));   // rgb() 串（shade/mix 的返回值）
+    if (r) return [+r[1], +r[2], +r[3]];
     return [136, 136, 136];
   }
   function css(r, g, b) { return 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(b) + ')'; }
@@ -43,15 +45,15 @@
   // 粒子气质表：颜色 / 尺寸 / 数量 / 运动模式 / 混合
   var PARTICLES = {
     motes:  { color: '#f2ecd8', size: 0.34, count: 64, rise: 0.25, sway: 0.9, additive: true },
-    petals: { color: '#f2b8c6', size: 0.55, count: 36, rise: -0.55, sway: 1.6, additive: false },
-    embers: { color: '#ffb35c', size: 0.30, count: 52, rise: 0.75, sway: 0.7, additive: true },
+    petals: { color: '#f2b8c6', size: 0.68, count: 44, rise: -0.55, sway: 1.6, additive: false },
+    embers: { color: '#ffb35c', size: 0.44, count: 60, rise: 0.75, sway: 0.7, additive: true },
     snow:   { color: '#ffffff', size: 0.40, count: 70, rise: -0.7, sway: 0.5, additive: false },
   };
 
   S2G.createView3D = function (opts) {
     var world = opts.world, container = opts.container;
     var P = opts.state.palette;
-    var M = world.mood || { fog: 0.45, light: 0.7, warm: 0.5, celestial: 'none', mountains: 2, particles: 'motes' };
+    var M = S2G.normalizeMood(world.mood);
     var persp = world.perspective;
     var voxel = world.stylized === 'voxel';
 
@@ -88,45 +90,63 @@
       new THREE.CylinderGeometry(CY_R, CY_R, CY_H, 48, 1, true),
       new THREE.MeshBasicMaterial({ map: boardTex, side: THREE.BackSide, fog: false, depthWrite: false })
     );
-    boardMesh.position.y = CY_H / 2 - 8;
+    // 板面下移让地平线落在低仰角：tp 相机俯视，取景上缘只到地平线上 ~12°，
+    // 天空元素必须画在贴图低空带（f≈0.63~0.78）才进画面（见 drawBoard 注释）
+    boardMesh.position.y = 34;
     boardMesh.renderOrder = -1;
     scene.add(boardMesh);
 
     function drawBoard() {
       var g = board.getContext('2d');
-      var horizon = mix(P.fog, P.sky, 0.3);       // 地平线色：略深于纯雾，远山向它收
-      // 天空：顶部 sky → 地平线 horizon
-      var grad = g.createLinearGradient(0, 0, 0, BH * 0.62);
-      grad.addColorStop(0, P.sky);
+      // 地平线色吃 warm：治愈相位（warm 高）向天色提亮，恐怖相位压沉——低空带是俯视相机
+      // 唯一可见的天空，相位差异主要在这条带上读出来
+      var horizon = mix(P.fog, P.sky, 0.3 + 0.25 * M.warm);
+      // 天空：顶部 sky → 地平线 horizon。地平线放 f=0.72（世界 y≈7，tp 取景内）：
+      // 相机俯视时可见的天空带只有地平线上 ~20 板高，天体与山都要挤进这条低空带。
+      // 天空亮度吃 mood.light：恐怖相位（light 低）整条天空带压沉，治愈相位明亮
+      var skyTop = shade(P.sky, 0.5 + 0.5 * M.light);
+      var grad = g.createLinearGradient(0, 0, 0, BH * 0.72);
+      grad.addColorStop(0, skyTop);
+      grad.addColorStop(0.6, mix(skyTop, horizon, 0.35));  // 亮段拉长：可见低空带不至于一整条都沉
       grad.addColorStop(1, horizon);
       g.fillStyle = grad;
-      g.fillRect(0, 0, BW, BH * 0.62);
+      g.fillRect(0, 0, BW, BH * 0.72);
       // 地平线以下：雾色铺满（与场景雾、地面边缘融合）
       g.fillStyle = P.fog;
-      g.fillRect(0, BH * 0.62, BW, BH * 0.38);
-      // 天体（画在山后）：月为清冷盘，日为暖晕
+      g.fillRect(0, BH * 0.72, BW, BH * 0.28);
+      // 天体（画在山后）：月为清冷盘，日为暖晕。cy 放 f≈0.63（tp 取景中部偏上）；
+      // cx 按视角取相机实际朝向的方位（圆柱 u=0 对应 +z，tp 相机永远朝 +z——
+      // 固定画在 u=0.63 的话天体在相机背后，永远进不了画面）
       if (M.celestial === 'moon' || M.celestial === 'sun') {
-        var cx = BW * 0.63, cy = BH * 0.2, r = M.celestial === 'sun' ? 74 : 46;
+        var AZIMUTH_U = { fp: 0.07, tp: 0.07, iso: 0.66, side: 0.44, 'top-down': 0.07 };
+        var cx = BW * (AZIMUTH_U[persp] != null ? AZIMUTH_U[persp] : 0.07), cy = BH * 0.63, r = M.celestial === 'sun' ? 74 : 46;
         var halo = g.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 5);
-        halo.addColorStop(0, M.celestial === 'sun' ? 'rgba(255, 236, 190, 0.85)' : 'rgba(240, 238, 225, 0.5)');
+        halo.addColorStop(0, M.celestial === 'sun' ? 'rgba(255, 224, 150, 0.9)' : 'rgba(240, 238, 225, 0.55)');
         halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
         g.fillStyle = halo;
         g.fillRect(cx - r * 5, cy - r * 5, r * 10, r * 10);
-        g.fillStyle = M.celestial === 'sun' ? '#ffedc2' : '#f4f1e4';
+        // 日盘提饱和、月盘勾雾色边：宣纸亮天上淡色盘几乎不可读（走查实测）
+        g.fillStyle = M.celestial === 'sun' ? '#ffd97e' : '#f6f3e6';
         g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+        if (M.celestial === 'moon') {
+          g.strokeStyle = mix(P.fog, '#10131a', 0.45);
+          g.globalAlpha = 0.55; g.lineWidth = 5;
+          g.beginPath(); g.arc(cx, cy, r + 2.5, 0, Math.PI * 2); g.stroke();
+          g.globalAlpha = 1;
+        }
       }
       // 远山：由远及近，颜色从地平线色渐次加深（大气透视）；墨色吃 warm——暖场景淡而轻，冷场景重而沉
       var n = M.mountains | 0;
       if (n > 0) {
-        var ink = mix(shade(P.sky, 0.5 + 0.15 * (1 - M.warm)), P.fog, 0.2 + 0.08 * (1 - M.warm));
+        var ink = mix(shade(P.fog, 0.85), P.sky, 0.12 * M.warm);   // 雾色加深打底：山体永远深于天带，剪影可读
         var seedBase2 = 0;
         for (var c = 0; c < 6; c++) seedBase2 += rgbOf(P.sky)[c % 3] * (c + 1) + rgbOf(P.fog)[(c + 1) % 3];
         for (var i = 0; i < n; i++) {
           var far = i / Math.max(1, n - 1);               // 0=最近 1=最远
           var rand = S2G.mulberry32((seedBase2 + i * 7919) | 0);
           var ridge = ridgePath(rand, RIDGE_SAMPLES);
-          var baseY = BH * (0.6 - 0.05 * (1 - far));      // 近层山脚更低（更近）
-          var amp = BH * (0.3 - 0.12 * far);              // 近层更高
+          var baseY = BH * (0.78 - 0.02 * (1 - far));     // 近层山脚略低（更近），山根沉进雾里
+          var amp = BH * (0.12 - 0.05 * far);             // 近层更高，峰顶压在 f≈0.66 低空带内
           g.fillStyle = mix(ink, horizon, 0.1 + 0.85 * far * far);   // 远层按平方收敛：浓雾小视口下层差仍可读
           g.globalAlpha = 0.82 + 0.18 * far;
           g.beginPath();
@@ -141,11 +161,11 @@
         }
         g.globalAlpha = 1;
         // 山脚雾带：把山根晕回雾色，避免硬边（拉宽渐变，过渡更柔）
-        var mist = g.createLinearGradient(0, BH * 0.44, 0, BH * 0.7);
+        var mist = g.createLinearGradient(0, BH * 0.66, 0, BH * 0.82);
         mist.addColorStop(0, 'rgba(0,0,0,0)');
         mist.addColorStop(1, P.fog);
         g.fillStyle = mist;
-        g.fillRect(0, BH * 0.44, BW, BH * 0.26);
+        g.fillRect(0, BH * 0.66, BW, BH * 0.16);
       }
       boardTex.needsUpdate = true;
     }
@@ -170,13 +190,15 @@
     var groundTex = new THREE.CanvasTexture(groundCanvas);
     function drawGround() {
       var g = groundCanvas.getContext('2d');
+      // 地面亮度吃 mood.light：恐怖相位压沉，治愈相位明亮（背景板同口径）
+      var gd = shade(P.ground, 0.5 + 0.5 * M.light);
       if (voxel) {
-        g.fillStyle = P.ground;
+        g.fillStyle = gd;
         g.fillRect(0, 0, 512, 512);
       } else {
         var rad = g.createRadialGradient(256, 256, 40, 256, 256, 362);
-        rad.addColorStop(0, P.ground);
-        rad.addColorStop(0.62, mix(P.ground, P.fog, 0.35));
+        rad.addColorStop(0, gd);
+        rad.addColorStop(0.62, mix(gd, P.fog, 0.35));
         rad.addColorStop(1, P.fog);
         g.fillStyle = rad;
         g.fillRect(0, 0, 512, 512);
@@ -390,19 +412,36 @@
       } else {
         camera.fov = 60;
         camera.position.set(px + jx, py + 4.6 + jy, pz - 7.2);
-        camera.lookAt(px, py + 1.3, pz + 1.5);
+        camera.lookAt(px, py + 2.2, pz + 1.5);   // 俯角收敛 ~5°：地平线上留出天体与远山的取景带
       }
       camera.updateProjectionMatrix();
     }
 
     var themeKey = '';
+    // ---------- 运行时氛围切换：恐怖与治愈交替的承载 ----------
+    // 游戏代码改 ctx.world.mood（改字段或整体替换都行），视图每帧对比（0.01 量化防抖），
+    // 变了就重应用：雾距 / 粒子即时换，背景板（天体 / 远山 / 墨色）与光色并入 themeKey 统一重画。
+    function moodKeyOf(m) {
+      return Math.round(m.fog * 100) + '|' + Math.round(m.light * 100) + '|' + Math.round(m.warm * 100)
+        + '|' + m.celestial + '|' + m.mountains + '|' + m.particles;
+    }
+    var moodKey = moodKeyOf(M);
+    function syncMood() {
+      var src = S2G.normalizeMood(world.mood);   // 运行时写入也钳制：坏值不炸渲染
+      var key = moodKeyOf(src);
+      if (key === moodKey) return;
+      moodKey = key;
+      M = src;
+      applyFog();
+      buildParticles();
+    }
     function syncPalette() {
       if (scene.background.getHexString() !== P.sky.slice(1)) scene.background.set(P.sky);
       if (scene.fog.color.getHexString() !== P.fog.slice(1)) scene.fog.color.set(P.fog);
       // plain 地面用烘焙纹理（themeKey 变化时重画）；只有 voxel 纯色地面才直接改材质色
       if (voxel && groundMat.color.getHexString() !== P.ground.slice(1)) groundMat.color.set(P.ground);
-      // 背景板 / 雾墙 / 光色烘焙了调色：色板变化时重画（LLM 可在运行时改 ctx.palette）
-      var key = P.sky + P.fog + P.ground + P.wall + M.warm + M.light;
+      // 背景板 / 雾墙 / 光色烘焙了调色与氛围：色板或 mood 变化时重画（ctx.palette 与 ctx.world.mood 均可运行时改）
+      var key = P.sky + P.fog + P.ground + P.wall + '|' + moodKey;
       if (key !== themeKey) {
         themeKey = key;
         drawBoard();
@@ -414,6 +453,7 @@
     }
 
     function render(s, fxList) {
+      syncMood();
       syncPalette();
       var seen = {};
       var list = s.entities;

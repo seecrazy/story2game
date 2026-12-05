@@ -598,5 +598,5 @@
     return { get sim() { return sim; }, get view() { return view; } };
   }
 
-  return { createSim: createSim, boot: boot, mulberry32: mulberry32, MAX_ENTITIES: MAX_ENTITIES, DEFAULT_PALETTE: DEFAULT_PALETTE };
+  return { createSim: createSim, boot: boot, mulberry32: mulberry32, normalizeMood: normalizeMood, MAX_ENTITIES: MAX_ENTITIES, DEFAULT_PALETTE: DEFAULT_PALETTE };
 });

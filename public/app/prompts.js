@@ -263,6 +263,7 @@ ${stackTable(stacks)}
 - stats 0~4 项，id 用英文；entities 列出主要实体种类（kind 用英文、role 用中文）；
 - art 必须落实设计案的 artDirection：每个 hex 尽量直接取自 artDirection.palette（按 usage 语义对应：天空/远景→sky、雾与地平线→fog、地面植被→ground、主角→player、敌对与妖异→enemy、收集物/光效→collect、警示与强调→accent），缺的按同气质补齐；
 - art.mood 用六个氛围参数表达美术方向：水墨云雾→fog 0.6~0.9；柔光治愈→warm 0.6~0.85 且 light 0.6~0.8；恐怖阴森→light 0.25~0.5、warm 0~0.3、celestial 用 "moon" 或 "none"；火场余烬→particles "embers"，落雪→"snow"，飞花→"petals"，尘光萤火→"motes"；远山层数 mountains 0~4 按场景定（山岭 3~4，室内/平原 0~1）；
+- art.mood 定全篇基调；「恐怖与治愈交替」的氛围节奏在游戏代码里实现——改 ctx.world.mood（妖现/入夜→fog↑ light↓ warm↓，治愈/黎明→warm↑、celestial 换 "sun"、particles 换 "petals"），画面实时切换；
 - 有参考游戏时，玩法手感与配色向它靠拢。`;
   return { system, user, validate: (plan) => validatePlan(plan, { stacks, forced }) };
 }
@@ -355,8 +356,8 @@ ctx.input                          按键状态 {up,down,left,right,jump,fire,ac
 ctx.inputDir()                     相机相对的移动方向 {x,z}（世界坐标、已归一化；无输入为 0,0）
 ctx.tankMove(dt, speed, turnSpeed) 仅第一人称(fp)：W/S 前后、A/D 转向，写入 player.face/vx/vz，之后仍需调用 ctx.stepBody(player, dt)
 ctx.data                           游戏私有状态对象（计时器、波次等存这里，不要用全局变量）
-ctx.world / ctx.stats              配置与 HUD 属性表（只读）；ctx.palette 色板（可改字段，画面实时生效：sky 天空、fog 雾与远山基色、ground 地面、player/enemy/collect/npc 实体色、accent UI 强调色）
-ctx.world.mood                     氛围配置，在 world.mood 声明（视图自动渲染远山/雾/光/粒子）：{ fog 雾浓度0~1, light 光照0~1, warm 色温0冷~1暖, celestial 'sun'|'moon'|'none', mountains 远山层数0~4, particles 'motes'|'petals'|'embers'|'snow'|'none' }
+ctx.world / ctx.stats              配置与 HUD 属性表（只读；例外见下行的 world.mood）；ctx.palette 色板（可改字段，画面实时生效：sky 天空、fog 雾与远山基色、ground 地面、player/enemy/collect/npc 实体色、accent UI 强调色）
+ctx.world.mood                     氛围配置，在 world.mood 声明（视图自动渲染远山/雾/光/粒子）：{ fog 雾浓度0~1, light 光照0~1, warm 色温0冷~1暖, celestial 'sun'|'moon'|'none', mountains 远山层数0~4, particles 'motes'|'petals'|'embers'|'snow'|'none' }。**运行时可改**（ctx.world.mood.fog = 0.85，或整体替换 ctx.world.mood = {...}），画面实时切换——恐怖与治愈交替靠它：妖现/入夜 → fog↑、light↓、warm↓；治愈/黎明 → warm↑、celestial 换 'sun'、particles 换 'petals'
 ctx.bounds                         世界半宽，坐标范围 ±bounds
 ctx.spawn(props)                   生成实体并返回。props：{kind, tag, x,y,z, shape:'box'|'sphere'|'octa'|'cone'|'cyl', w,h,d(盒子尺寸) 或 r(半径), color:'#RRGGBB', emissive:是否发光, hp, maxHp, solid:是否实心(可站上/会挡路), face:朝向弧度, data:{}}
 ctx.remove(e)                      移除实体
@@ -460,7 +461,7 @@ const CODE_RULES = `【硬性规则】
 6. 单局 1~3 分钟可通关；失败条件要公平（敌人比玩家慢、伤害有间隔）。
 7. 完整实现计划里的每一条机制，不留 TODO / 占位 / 被注释掉的功能。HUD 文案与提示使用原作的角色名与术语。
 8. 出生点要可达：收集品/敌人不要生成在实心体里面。
-9. 美术必须落实计划的 art：world.palette 各色照抄 art 的 hex（缺的用内核默认，不要自造违和色）；world.mood 六字段照 art.mood 填（远山、浓雾、柔光、氛围粒子由视图自动渲染，不要自己画）。`;
+9. 美术必须落实计划的 art：world.palette 各色照抄 art 的 hex（缺的用内核默认，不要自造违和色）；world.mood 六字段照 art.mood 填（远山、浓雾、柔光、氛围粒子由视图自动渲染，不要自己画）。氛围要随剧情切换：在 update 里改 ctx.world.mood（妖现/入夜 → fog↑ light↓ warm↓；治愈/黎明 → warm↑、celestial 换 'sun'、particles 换 'petals'），画面实时跟随——恐怖与治愈的节奏对比是体验的核心，不要整局一个氛围。`;
 
 const CODE_SYSTEM = '你是资深游戏程序员，擅长用最少的代码写出手感扎实、规则完整的可玩原型。你只输出代码，不输出任何解释。';
 
